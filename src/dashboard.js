@@ -150,13 +150,18 @@ function leaderboardHtml(rows, years) {
     ${rows
       .map((row) => {
         const flag = !row.active ? `<span class="pill warn">Inactive</span>` : !row.login ? `<span class="pill muted">No login</span>` : "";
-        return `<tr><td><button type="button" class="name-button" data-rep="${esc(row.repKey)}">${esc(row.name)}</button> ${flag}</td><td class="money">${money.format(row.sales)}</td><td>${row.jobs}</td><td><button type="button" data-rep="${esc(row.repKey)}">Open</button></td></tr>`;
+        const name = row.house
+          ? esc(row.name)
+          : `<button type="button" class="name-button" data-rep="${esc(row.repKey)}">${esc(row.name)}</button>`;
+        const open = row.house ? "" : `<button type="button" data-rep="${esc(row.repKey)}">Open</button>`;
+        return `<tr><td>${name} ${flag}</td><td class="money">${money.format(row.sales)}</td><td>${row.jobs}</td><td>${open}</td></tr>`;
       })
       .join("")}
     </tbody></table></div>
     <h2 style="margin-top:18px">Compare reps</h2>
     <p class="caption">Pick two or more reps in this company. Compare a full sheet year, one Month Sold, or a calendar quarter. Add a second period to see the same reps side by side.</p>
     <div class="rep-picker" id="repPicker">${rows
+      .filter((row) => !row.house)
       .map((row) => `<label><input type="checkbox" data-versus="rep" data-versus-name="${esc(row.name)}" value="${esc(row.repKey)}" /> ${esc(row.name)}</label>`)
       .join("")}</div>
     <div class="filters">
@@ -479,7 +484,7 @@ function pendingCard(commission) {
             <td>${esc(row.company || "")}</td>
             <td>${esc(row.jobNo || "—")}</td>
             <td>${esc(row.client || "—")}</td>
-            <td>${esc(row.date || "—")}</td>
+            <td>${esc(row.date || "No date")}</td>
             <td class="money">${money.format(row.jobTotal || 0)}</td>
             <td class="money">${money.format(row.totalComm || 0)}</td>
             <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>

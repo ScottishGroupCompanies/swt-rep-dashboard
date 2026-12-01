@@ -1,6 +1,7 @@
 import { change } from "./compare.js";
 import { canonicalMonth } from "./months.js";
 import { COMPANIES, companyLabel, firstName } from "./reps.js";
+import { isHouseSwtRep, isKatie, OTHER_HOUSE } from "./swt-reps.js";
 import { dollars } from "./sales.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -66,7 +67,7 @@ function largest(jobs) {
     name: winner.job_name || winner.name || "Untitled job",
     company: winner.company,
     companyLabel: companyLabel(winner.company),
-    rep: firstName(winner.rep),
+    rep: winner.company === "SWT" && isHouseSwtRep(winner.rep) ? OTHER_HOUSE : isKatie(winner.rep) ? "Katie" : firstName(winner.rep),
     amount: Number(winner.amount),
     date: winner.date_sold || winner.date || null,
   };
@@ -122,9 +123,11 @@ export function buildSgcReport(jobs) {
   });
   const byRep = new Map();
   for (const job of current) {
-    const key = String(job.rep || "").trim();
-    if (!key) continue;
-    const row = byRep.get(key) || { name: firstName(key), companies: new Set(), cents: 0, jobs: 0 };
+    const raw = String(job.rep || "").trim();
+    if (!raw) continue;
+    const key = job.company === "SWT" && isHouseSwtRep(raw) ? OTHER_HOUSE : raw;
+    const name = key === OTHER_HOUSE ? OTHER_HOUSE : isKatie(key) ? "Katie" : firstName(key);
+    const row = byRep.get(key) || { name, companies: new Set(), cents: 0, jobs: 0 };
     row.companies.add(job.company);
     row.cents += centsOf(job.amount);
     row.jobs += 1;

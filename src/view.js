@@ -2,6 +2,7 @@ import { commissionView, isJennyName, jennySalesJobs, JENNY_REP, repHasCommissio
 import { change } from "./compare.js";
 import { compareReps } from "./rep-compare.js";
 import { COMPANIES, companyLabel, firstName, isExcludedRep, repKey } from "./reps.js";
+import { isHouseSwtRep, OTHER_HOUSE, repLabel } from "./swt-reps.js";
 import { allJobs, dollars, monthLabel, sumCents } from "./sales.js";
 import { buildSgcReport } from "./sgc.js";
 
@@ -70,9 +71,10 @@ function activeByRep(snapshot, company) {
 }
 
 function publicJob(job) {
+  const house = job.company === "SWT" && isHouseSwtRep(job.rep);
   return {
-    rep: firstName(job.rep),
-    repKey: repKey(job.rep),
+    rep: repLabel(job.rep, job.company),
+    repKey: house ? "" : repKey(job.rep),
     month: job.month,
     year: job.year,
     date: job.date_sold,
@@ -112,20 +114,38 @@ function leaderboard(jobs, snapshot, company, year) {
   for (const job of jobs) {
     if (job.company === company) names.add(job.rep);
   }
-  return [...names]
-    .map((rep) => {
-      const mine = jobs.filter((job) => job.company === company && job.rep === rep && job.year === year);
-      const isActive = active.get(rep) === true;
-      return {
-        repKey: repKey(rep),
-        name: firstName(rep),
-        active: isActive,
-        login: isActive && !isExcludedRep(rep),
-        jobs: mine.length,
-        sales: dollars(sumCents(mine)),
-      };
-    })
-    .sort((a, b) => b.sales - a.sales || a.name.localeCompare(b.name));
+  let houseJobs = 0;
+  let houseCents = 0;
+  const rows = [];
+  for (const rep of names) {
+    const mine = jobs.filter((job) => job.company === company && job.rep === rep && job.year === year);
+    if (company === "SWT" && isHouseSwtRep(rep)) {
+      houseJobs += mine.length;
+      houseCents += sumCents(mine);
+      continue;
+    }
+    const isActive = active.get(rep) === true;
+    rows.push({
+      repKey: repKey(rep),
+      name: repLabel(rep, company),
+      active: isActive,
+      login: isActive && !isExcludedRep(rep),
+      jobs: mine.length,
+      sales: dollars(sumCents(mine)),
+    });
+  }
+  if (houseJobs || houseCents) {
+    rows.push({
+      repKey: "",
+      name: OTHER_HOUSE,
+      house: true,
+      active: false,
+      login: false,
+      jobs: houseJobs,
+      sales: dollars(houseCents),
+    });
+  }
+  return rows.sort((a, b) => b.sales - a.sales || a.name.localeCompare(b.name));
 }
 
 function yearView(jobs, year) {
@@ -260,6 +280,9 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
   if (session.role === "admin" && query.rep) {
     viewingFull = fullNameForKey(snapshot, String(query.rep));
     if (!viewingFull) return { status: 404, body: { error: "Unknown rep." } };
+    if (String(query.company || "").toUpperCase() === "SWT" && isHouseSwtRep(viewingFull)) {
+      return { status: 404, body: { error: "Unknown rep." } };
+    }
   }
 
   let allowed = session.role === "admin" ? ADMIN_COMPANIES : companiesForRep(snapshot, session.rep);

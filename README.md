@@ -159,6 +159,7 @@ Set these names on **Production** and **Preview**.
 | `DATA_INGEST_TOKEN` | Bearer token for the hourly sales upload |
 | `COMMISSION_INGEST_TOKEN` | Bearer token for the commission upload |
 | `DASHBOARD_EXCLUDE_REPS` | Optional extra non-person codes, comma-separated |
+| `DASHBOARD_SWT_REPS` | Optional comma-separated Designer names shown as SWT reps. Anyone else on SWT stays in the company total as Other/House and is omitted from SWT rep lists. SSG and SHI are unchanged. |
 
 In the Vercel dashboard, create a **private** Blob store and connect it to this project so `BLOB_READ_WRITE_TOKEN` is created. Add the other values as secrets. `DATA_STORE=memory` is for local tests only.
 
