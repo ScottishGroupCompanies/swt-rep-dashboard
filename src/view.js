@@ -2,7 +2,7 @@ import { commissionView, isJennyName, jennySalesJobs, JENNY_REP, repHasCommissio
 import { change } from "./compare.js";
 import { compareReps } from "./rep-compare.js";
 import { COMPANIES, companyLabel, firstName, isExcludedRep, repKey } from "./reps.js";
-import { isHouseSwtRep, OTHER_HOUSE, repLabel } from "./swt-reps.js";
+import { hideKatie, isHouseSwtRep, OTHER_HOUSE, repLabel } from "./swt-reps.js";
 import { allJobs, dollars, monthLabel, sumCents } from "./sales.js";
 import { buildSgcReport } from "./sgc.js";
 
@@ -78,10 +78,10 @@ function publicJob(job) {
     month: job.month,
     year: job.year,
     date: job.date_sold,
-    quote: job.quote_no,
-    name: job.job_name,
+    quote: hideKatie(job.quote_no),
+    name: hideKatie(job.job_name),
     state: job.state || "Unknown",
-    location: job.location,
+    location: hideKatie(job.location),
     type: job.job_type || "Unspecified",
     amount: job.amount,
     changeOrder: job.is_change_order,

@@ -38,6 +38,12 @@ export function isKatie(name) {
   return firstName(name).toLowerCase() === "katie";
 }
 
+/** Katie is only ever shown as her first name, including when a job title uses the full name. */
+export function hideKatie(value) {
+  if (value == null) return value;
+  return String(value).replace(/\bKatie(?:\s+[A-Za-z][A-Za-z'’.-]+)+/g, "Katie");
+}
+
 /** Name safe to show. Katie is only ever the first name. SWT outsiders are Other/House. */
 export function repLabel(name, company) {
   if (company === "SWT" && isHouseSwtRep(name)) return OTHER_HOUSE;
