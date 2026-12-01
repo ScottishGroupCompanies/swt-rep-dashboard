@@ -241,8 +241,7 @@ function sgcHtml(summary) {
         ${(summary.topByCompany || []).map(jobLine).join("")}
       </tbody></table></div>
     </section>
-    ${(summary.states || []).length ? `<section class="card"><h2>States</h2><p class="caption">Top states by 2026 sales.</p>${bars(summary.states)}</section>` : ""}
-    ${commissionCard()}`;
+    ${(summary.states || []).length ? `<section class="card"><h2>States</h2><p class="caption">Top states by 2026 sales.</p>${bars(summary.states)}</section>` : ""}`;
 }
 
 function drawSgcCharts(summary) {
@@ -309,36 +308,57 @@ function render(data) {
   rendering = true;
   try {
   clearCharts();
+  const onCommissions = data.commission?.status === "ready" && view.section === "commissions";
   document.getElementById("pageTitle").textContent = data.viewing
     ? `${data.viewing} · ${data.companyLabel}`
     : data.role === "admin"
       ? data.companyLabel || "Sales"
       : `${data.viewer} · ${data.companyLabel || "Sales"}`;
-  document.getElementById("pageSub").textContent = data.sgc
-    ? "All companies · 2025 and 2026 sheet tabs"
-    : data.empty
-      ? "No sales file has been uploaded yet."
-      : `Sheet ${data.year || "—"} · Month Sold · pre-fee totals`;
+  document.getElementById("pageSub").textContent = onCommissions
+    ? data.viewingDemo
+      ? "Rep view · admin-approved commissions · SWT and SSG are listed separately"
+      : data.commission?.scope === "all"
+        ? "Admin-approved commissions for every rep · SWT and SSG are listed separately"
+        : "Admin-approved commissions · SWT and SSG are listed separately"
+    : data.viewingDemo
+      ? "Rep view · sheet year is Month Sold · pre-fee totals"
+      : data.sgc
+        ? "All companies · 2025 and 2026 sheet tabs"
+        : data.empty
+          ? "No sales file has been uploaded yet."
+          : `Sheet ${data.year || "—"} · Month Sold · pre-fee totals`;
   document.getElementById("back").hidden = !data.viewing;
   const yearSelect = document.getElementById("yearSelect");
   yearSelect.innerHTML = (data.years || []).map((year) => `<option value="${esc(year)}">${esc(year)}</option>`).join("");
   if (data.year) yearSelect.value = data.year;
-  yearSelect.disabled = Boolean(data.sgc) || !(data.years || []).length;
+  yearSelect.disabled = onCommissions || Boolean(data.sgc) || !(data.years || []).length;
   document.getElementById("companySwitch").innerHTML = (data.companies || [])
     .map(
       (company) =>
         `<button type="button" data-company="${esc(company.id)}" class="${company.id === data.company ? "active" : ""}" aria-pressed="${company.id === data.company}">${esc(company.label)}</button>`,
     )
     .join("");
+  const sectionSwitch = document.getElementById("sectionSwitch");
+  sectionSwitch.innerHTML = data.commission?.status === "ready"
+    ? `<button type="button" data-section="sales" class="${onCommissions ? "" : "active"}" aria-pressed="${!onCommissions}">Sales</button><button type="button" data-section="commissions" class="${onCommissions ? "active" : ""}" aria-pressed="${onCommissions}">Commissions</button>`
+    : "";
+  const jenny = document.getElementById("jennyRep");
+  jenny.hidden = !(data.demoRep && !data.viewingDemo);
+  if (data.demoRep) jenny.textContent = data.demoRep.label;
+
+  if (onCommissions) {
+    document.getElementById("dash").innerHTML = commissionPage(data);
+    return;
+  }
 
   if (data.sgc) {
-    document.getElementById("dash").innerHTML = sgcHtml(data.summary || {});
+    document.getElementById("dash").innerHTML = `${sgcHtml(data.summary || {})}${commissionTeaser(data)}`;
     drawSgcCharts(data.summary || {});
     return;
   }
 
   if (data.empty) {
-    document.getElementById("dash").innerHTML = `<section class="card"><h2>Waiting for sales data</h2><p>${esc(data.message || "No sales file has been uploaded yet.")}</p></section>${commissionCard()}`;
+    document.getElementById("dash").innerHTML = `<section class="card"><h2>Waiting for sales data</h2><p>${esc(data.message || "No sales file has been uploaded yet.")}</p></section>${commissionTeaser(data)}`;
     return;
   }
 
@@ -369,7 +389,7 @@ function render(data) {
     <section class="card"><h2>Recent jobs</h2><p class="caption">Latest dates on this sheet year.</p>
       <div class="scroll"><table class="jobs"><thead><tr><th>Date sold</th><th>Month sold</th><th>Job</th><th>${data.role === "admin" ? "Rep" : ""}</th><th>State</th><th>Type</th><th>Amount</th></tr></thead><tbody>${jobRows(data.recent || [])}</tbody></table></div>
     </section>
-    ${commissionCard()}`;
+    ${commissionTeaser(data)}`;
 
   const latest = monthKeys[monthKeys.length - 1];
   const previous = monthKeys[monthKeys.length - 2];
@@ -388,8 +408,94 @@ function render(data) {
   }
 }
 
-function commissionCard() {
-  return `<section class="card"><h2>Commission</h2><p class="caption">Commission coming soon. Payout figures are not loaded on this dashboard.</p></section>`;
+function paidPill(paid) {
+  return paid ? `<span class="pill ok">Paid</span>` : `<span class="pill warn">Unpaid</span>`;
+}
+
+function commissionTable(rows) {
+  if (!rows.length) return `<p class="notice">No admin-approved rows.</p>`;
+  return `<div class="scroll"><table class="jobs"><thead><tr>
+    <th>Year</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th>
+    <th>1st commission</th><th></th><th>2nd commission</th><th></th><th>Validated</th><th>Notes</th>
+  </tr></thead><tbody>${rows
+    .map(
+      (row) => `<tr>
+        <td>${esc(row.year || "—")}</td>
+        <td>${esc(row.jobNo || "—")}</td>
+        <td>${esc(row.client || "—")}</td>
+        <td>${esc(row.date || "—")}</td>
+        <td class="money">${money.format(row.jobTotal || 0)}</td>
+        <td class="money">${money.format(row.totalComm || 0)}</td>
+        <td class="money">${money.format(row.firstCommission || 0)}</td>
+        <td>${paidPill(row.firstPaid)}</td>
+        <td class="money">${money.format(row.secondCommission || 0)}</td>
+        <td>${paidPill(row.secondPaid)}</td>
+        <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>
+        <td>${esc(row.notes || "")}</td>
+      </tr>`,
+    )
+    .join("")}</tbody></table></div>`;
+}
+
+function commissionKpis(totals) {
+  const row = totals || { approved: 0, paid: 0, unpaid: 0, count: 0 };
+  const label = `${row.count} admin-approved row${row.count === 1 ? "" : "s"}`;
+  return `<section class="kpi-grid">
+    <article class="kpi accent"><div class="label">Approved commission</div><div class="value">${money.format(row.approved || 0)}</div><div class="hint">${label}</div></article>
+    <article class="kpi"><div class="label">Paid</div><div class="value">${money.format(row.paid || 0)}</div><div class="hint">1st and 2nd amounts marked Comm Paid</div></article>
+    <article class="kpi"><div class="label">Unpaid</div><div class="value">${money.format(row.unpaid || 0)}</div><div class="hint">1st and 2nd amounts not marked paid</div></article>
+  </section>`;
+}
+
+function commissionCaption(totals) {
+  const row = totals || { approved: 0, paid: 0, unpaid: 0, count: 0 };
+  return `${row.count} approved · ${money.format(row.approved || 0)} commission · ${money.format(row.paid || 0)} paid · ${money.format(row.unpaid || 0)} unpaid`;
+}
+
+function commissionCompany(title, block, scope) {
+  const data = block || { totals: { approved: 0, paid: 0, unpaid: 0, count: 0 }, rows: [], reps: [] };
+  const groups = scope === "all" ? data.reps || [] : [];
+  const body = scope === "all"
+    ? groups.length
+      ? groups
+          .map(
+            (group) => `<h3>${esc(group.name)}</h3><p class="caption">${commissionCaption(group.totals)}</p>${commissionTable(group.rows || [])}`,
+          )
+          .join("")
+      : `<p class="notice">No admin-approved rows.</p>`
+    : commissionTable(data.rows || []);
+  return `<section class="card"><h2>${esc(title)}</h2>
+    <p class="caption">${commissionCaption(data.totals)}</p>
+    ${body}
+  </section>`;
+}
+
+function commissionPage(data) {
+  const commission = data.commission || {};
+  const count = commission.totals?.count || 0;
+  const scope = commission.scope === "all" ? "all" : "rep";
+  return `${commissionKpis(commission.totals)}
+    ${count ? "" : `<section class="card"><h2>Commissions</h2><p class="notice">No admin-approved commissions yet.</p></section>`}
+    ${commissionCompany("Scottish Window Tinting", commission.swt, scope)}
+    ${commissionCompany("Scottish Stained Glass", commission.ssg, scope)}
+    <section class="card"><p class="caption">Only rows with Admin Approved checked are shown. ${scope === "all" ? "Every rep is listed. A rep login sees only their own rows." : "These are your rows."} Paid and unpaid follow the 1st and 2nd Comm Paid boxes. Approved commission is Total Comm.</p></section>`;
+}
+
+function commissionTeaser(data) {
+  const commission = data.commission;
+  if (!commission || commission.status === "pick_rep") {
+    return `<section class="card"><h2>Commissions</h2><p class="caption">Each rep sees only their admin-approved rows. The admin Commissions tab lists every rep.</p></section>`;
+  }
+  if (commission.status === "unavailable") {
+    return `<section class="card"><h2>Commissions</h2><p class="notice">Approved commissions could not be loaded.</p></section>`;
+  }
+  if (commission.status !== "ready") return "";
+  const totals = commission.totals || { approved: 0, paid: 0, unpaid: 0, count: 0 };
+  const who = commission.scope === "all" ? "All reps" : "Your rows";
+  if (!totals.count) {
+    return `<section class="card"><h2>Commissions</h2><p class="notice">No admin-approved commissions yet.</p><button type="button" data-section="commissions">Open commissions</button></section>`;
+  }
+  return `<section class="card"><h2>Commissions</h2><p class="caption">${who} · ${totals.count} admin-approved row${totals.count === 1 ? "" : "s"} · ${money.format(totals.approved || 0)} approved · ${money.format(totals.paid || 0)} paid · ${money.format(totals.unpaid || 0)} unpaid</p><button type="button" data-section="commissions">Open commissions</button></section>`;
 }
 
 function drawCharts(data) {
@@ -638,6 +744,7 @@ document.getElementById("signIn").addEventListener("submit", async (event) => {
     view.company = null;
     view.year = null;
     view.rep = null;
+    view.section = "sales";
     showApp();
     await load();
   } catch {
@@ -648,6 +755,20 @@ document.getElementById("signIn").addEventListener("submit", async (event) => {
 });
 
 document.body.addEventListener("click", (event) => {
+  const section = event.target.closest("[data-section]");
+  if (section && current) {
+    view.section = section.dataset.section === "commissions" ? "commissions" : "sales";
+    render(current);
+    return;
+  }
+  const demo = event.target.closest("[data-demo-rep]");
+  if (demo && current?.role === "admin") {
+    view.rep = demo.dataset.demoRep || "jenny";
+    view.section = "commissions";
+    if (!view.company || view.company === "SGC") view.company = "SWT";
+    load();
+    return;
+  }
   const company = event.target.closest("[data-company]");
   if (company) {
     view.company = company.dataset.company;
@@ -659,11 +780,13 @@ document.body.addEventListener("click", (event) => {
   const rep = event.target.closest("[data-rep]");
   if (rep && current?.role === "admin") {
     view.rep = rep.dataset.rep;
+    view.section = "sales";
     load();
     return;
   }
   if (event.target.id === "back") {
     view.rep = null;
+    view.section = "sales";
     load();
   }
   if (event.target.id === "signOut") {
@@ -672,6 +795,7 @@ document.body.addEventListener("click", (event) => {
       view.company = null;
       view.year = null;
       view.rep = null;
+      view.section = "sales";
       showGate();
       loadNames();
     });

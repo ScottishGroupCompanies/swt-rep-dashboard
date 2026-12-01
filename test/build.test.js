@@ -19,7 +19,10 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.match(html, /id="name"/);
   assert.match(html, /type="password"/);
   assert.match(favicon, /#1B2A4A/);
-  assert.match(client, /Commission coming soon/);
+  assert.match(client, /No admin-approved commissions yet/);
+  assert.match(client, /data-section="commissions"/);
+  assert.match(html, /Jenny \(rep view\)/);
+  assert.equal(client.includes("Commission coming soon"), false);
   assert.match(client, /\/api\/auth\/login/);
   assert.equal(published.includes("nick_dashboard"), false);
   assert.equal(published.includes("admin-jobs"), false);

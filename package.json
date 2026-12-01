@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "prebuild": "node --test test/commission.test.js test/sales.test.js test/exclude.test.js test/api.test.js test/logins.test.js test/totals.test.js test/compare.test.js",
+    "prebuild": "node --test test/approved-commissions.test.js test/commission.test.js test/sales.test.js test/exclude.test.js test/api.test.js test/logins.test.js test/totals.test.js test/compare.test.js",
     "build": "node scripts/build.mjs",
     "start": "node scripts/dev-server.mjs",
     "prestart": "npm run build",
