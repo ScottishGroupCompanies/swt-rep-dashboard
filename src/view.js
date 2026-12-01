@@ -1,8 +1,21 @@
+import { commissionView, isJennyName, JENNY_REP, repHasCommission } from "./approved-commissions.js";
 import { change } from "./compare.js";
 import { compareReps } from "./rep-compare.js";
 import { COMPANIES, companyLabel, firstName, isExcludedRep, repKey } from "./reps.js";
 import { allJobs, dollars, monthLabel, sumCents } from "./sales.js";
 import { buildSgcReport } from "./sgc.js";
+
+export const JENNY_REP_QUERY = "jenny";
+
+export function isJennyRepQuery(value) {
+  const text = String(value ?? "").trim().toLowerCase();
+  return text === JENNY_REP_QUERY || text === repKey(JENNY_REP);
+}
+
+function demoRepField(session) {
+  if (session.role !== "admin") return null;
+  return { query: JENNY_REP_QUERY, label: "Jenny (rep view)" };
+}
 
 const ADMIN_COMPANIES = ["SGC", ...COMPANIES];
 
@@ -220,14 +233,33 @@ function comparisonFromQuery(query, jobs, roster) {
   return compareReps(jobs, { reps, periods });
 }
 
-export function buildDashboard(snapshot, session, query) {
+export function buildDashboard(snapshot, session, query, commissionStore = null) {
   if (query.compare && session.role !== "admin") {
     return { status: 403, body: { error: "Rep comparisons are admin only." } };
   }
-  const allowed = session.role === "admin" ? ADMIN_COMPANIES : companiesForRep(snapshot, session.rep);
   if (session.role !== "admin" && (isExcludedRep(session.rep) || isExcludedRep(session.name))) {
     return { status: 403, body: { error: "This login has no personal dashboard." } };
   }
+
+  const jennyView = session.role === "admin" && isJennyRepQuery(query.rep);
+  let viewingFull = null;
+  if (session.role === "admin" && query.rep) {
+    if (jennyView) viewingFull = JENNY_REP;
+    else {
+      viewingFull = fullNameForKey(snapshot, String(query.rep));
+      if (!viewingFull) return { status: 404, body: { error: "Unknown rep." } };
+    }
+  }
+
+  let allowed = session.role === "admin" ? ADMIN_COMPANIES : companiesForRep(snapshot, session.rep);
+  if (
+    session.role !== "admin" &&
+    !allowed.length &&
+    (isJennyName(session.rep) || repHasCommission(commissionStore, session.rep))
+  ) {
+    allowed = [...COMPANIES];
+  }
+  const commissionRep = viewingFull || (session.role === "rep" ? session.rep : null);
   if (!allowed.length) {
     return {
       status: 200,
@@ -236,12 +268,17 @@ export function buildDashboard(snapshot, session, query) {
         role: session.role,
         viewer: session.name,
         companies: [],
-        commission: { status: "coming_soon" },
+        demoRep: demoRepField(session),
+        viewingDemo: false,
+        commission: commissionView(commissionStore, commissionRep, {
+          all: session.role === "admin" && !commissionRep,
+        }),
         message: "No sales are assigned to this login yet.",
       },
     };
   }
-  const requested = String(query.company || allowed[0] || "SWT").toUpperCase();
+  let requested = String(query.company || (jennyView ? "SWT" : allowed[0] || "SWT")).toUpperCase();
+  if (jennyView && requested === "SGC") requested = "SWT";
   if (requested === "SGC" && session.role !== "admin") {
     return { status: 403, body: { error: "The combined view is admin only." } };
   }
@@ -269,7 +306,9 @@ export function buildDashboard(snapshot, session, query) {
         years: ["2026", "2025"],
         generatedAt: generated || snapshot.updated_at || null,
         summary: buildSgcReport(jobs),
-        commission: { status: "coming_soon" },
+        demoRep: demoRepField(session),
+        viewingDemo: false,
+        commission: commissionView(commissionStore, null, { all: true }),
       },
     };
   }
@@ -280,12 +319,10 @@ export function buildDashboard(snapshot, session, query) {
   let viewingKey = null;
 
   if (session.role === "admin") {
-    if (query.rep) {
-      const full = fullNameForKey(snapshot, String(query.rep));
-      if (!full) return { status: 404, body: { error: "Unknown rep." } };
-      viewing = firstName(full);
-      viewingKey = repKey(full);
-      scope = scope.filter((job) => job.rep === full);
+    if (viewingFull) {
+      viewing = firstName(viewingFull);
+      viewingKey = jennyView ? JENNY_REP_QUERY : repKey(viewingFull);
+      scope = scope.filter((job) => job.rep === viewingFull);
     }
   } else {
     scope = allJobs(snapshot).filter((job) => job.rep === session.rep && job.company === requested);
@@ -317,7 +354,9 @@ export function buildDashboard(snapshot, session, query) {
       role: session.role,
       viewer: session.name,
       viewing,
+      viewingDemo: jennyView,
       repKey: viewingKey,
+      demoRep: demoRepField(session),
       generatedAt: generatedAt || snapshot.updated_at || null,
       kpis: {
         sales: current.sales,
@@ -344,7 +383,9 @@ export function buildDashboard(snapshot, session, query) {
       leaderboard: showLeaderboard ? roster : null,
       repCompare,
       jobs: scope.map(publicJob),
-      commission: { status: "coming_soon" },
+      commission: commissionView(commissionStore, commissionRep, {
+        all: session.role === "admin" && !commissionRep,
+      }),
     },
   };
 }

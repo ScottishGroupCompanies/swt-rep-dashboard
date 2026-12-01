@@ -1,0 +1,586 @@
+/**
+ * Approved commission rows from a rep's SWT / SSG sheet.
+ * Unapproved rows are dropped here and are not stored.
+ * Amounts are integer cents.
+ */
+import { canonicalDate } from "./months.js";
+import { firstName } from "./reps.js";
+import { allJobs } from "./sales.js";
+
+export const JENNY_REP = "Jenny";
+
+const MAX_ROWS = 20000;
+const MAX_REPS = 500;
+const COMPANIES = ["SWT", "SSG"];
+
+const HEADER_FIELDS = [
+  ["client", ["client"]],
+  ["job_no", ["job #", "job#", "job no", "job no.", "job number"]],
+  ["date_sold", ["date sold"]],
+  ["job_total", ["job total"]],
+  ["total_comm", ["total comm", "total commission"]],
+  ["first_commission", ["1st commission", "1st comm", "first commission"]],
+  ["second_commission", ["2nd commission", "2nd comm", "second commission"]],
+  ["validated", ["validated"]],
+  ["notes", ["notes", "note"]],
+  ["admin_approved", ["admin approved"]],
+];
+
+const TRUE_VALUES = new Set(["true", "yes", "y", "x", "1", "checked", "on", "✓", "✔", "☑"]);
+
+function normalizeName(value) {
+  return String(value ?? "")
+    .replace(/\u00a0/g, " ")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+export function isJennyName(name) {
+  return normalizeName(name) === JENNY_REP.toLowerCase();
+}
+
+export function sameRep(left, right) {
+  const a = normalizeName(left);
+  const b = normalizeName(right);
+  return Boolean(a) && a === b;
+}
+
+export function repNamesFromSnapshot(snapshot) {
+  const names = [];
+  const seen = new Set();
+  const add = (value) => {
+    const text = clip(value, 120);
+    const key = normalizeName(text);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    names.push(text);
+  };
+  for (const row of snapshot?.reps?.reps || []) add(row?.rep);
+  for (const job of allJobs(snapshot)) add(job?.rep);
+  return names;
+}
+
+/**
+ * Map an uploaded label onto one dashboard rep.
+ * Full names match ignoring case and extra spaces.
+ * A single first name matches only when one dashboard rep has that first name.
+ * An unknown name is kept as typed so a demo rep can exist before any sales row.
+ */
+export function canonicalRepName(uploaded, knownReps = []) {
+  const raw = clip(uploaded, 120);
+  const wanted = normalizeName(raw);
+  if (!wanted) return "";
+  const known = [];
+  const seen = new Set();
+  for (const name of knownReps || []) {
+    const text = clip(name, 120);
+    const key = normalizeName(text);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    known.push(text);
+  }
+  const exact = known.filter((name) => normalizeName(name) === wanted);
+  if (exact.length >= 1) return exact[0];
+  if (!wanted.includes(" ")) {
+    const matches = known.filter((name) => firstName(name).toLowerCase() === wanted);
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) {
+      return { error: "matches more than one dashboard rep. Send the full name." };
+    }
+  }
+  return raw;
+}
+
+export function checked(value) {
+  if (value === true || value === 1) return true;
+  if (value === false || value === 0 || value == null) return false;
+  const text = String(value).replace(/\u00a0/g, " ").trim().toLowerCase();
+  if (!text) return false;
+  return TRUE_VALUES.has(text);
+}
+
+function clip(value, max) {
+  return String(value ?? "").replace(/\u00a0/g, " ").trim().slice(0, max);
+}
+
+function normalizeHeader(value) {
+  return clip(value, 80)
+    .toLowerCase()
+    .replace(/[:*]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function companyOf(value) {
+  const text = clip(value, 80).toUpperCase();
+  if (text === "SWT" || text === "SSG") return text;
+  if (text.includes("STAIN")) return "SSG";
+  if (text.includes("TINT")) return "SWT";
+  return COMPANIES.includes(text) ? text : null;
+}
+
+function yearOf(value, tab) {
+  const source = `${value ?? ""} ${tab ?? ""}`;
+  const match = source.match(/(?:19|20)\d{2}/);
+  return match ? match[0] : "";
+}
+
+function moneyCents(value) {
+  if (value == null || value === "") return 0;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return 0;
+    return Math.round(value * 100);
+  }
+  let text = String(value).replace(/\u00a0/g, " ").trim();
+  if (!text || text === "-" || text.toLowerCase() === "n/a") return 0;
+  const negative = /^\(.*\)$/.test(text) || text.startsWith("-");
+  text = text.replace(/[$,\s]/g, "").replace(/[()]/g, "").replace(/^-/, "");
+  if (!text) return 0;
+  const amount = Number(text);
+  if (!Number.isFinite(amount)) return 0;
+  return Math.round((negative ? -amount : amount) * 100);
+}
+
+function dateSold(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+  const text = clip(value, 40);
+  if (!text) return "";
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (iso) {
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  }
+  return canonicalDate(text) || "";
+}
+
+function locateHeaders(headers) {
+  if (!Array.isArray(headers)) return { error: "headers must be an array." };
+  const index = {};
+  const paid = [];
+  headers.forEach((header, position) => {
+    const key = normalizeHeader(header);
+    if (!key) return;
+    if (key === "comm paid" || key === "commission paid") {
+      paid.push(position);
+      return;
+    }
+    for (const [field, aliases] of HEADER_FIELDS) {
+      if (aliases.includes(key) && index[field] == null) index[field] = position;
+    }
+  });
+  if (index.admin_approved == null) return { error: "Admin Approved column is required." };
+  return { index, paid: assignPaid(index, paid) };
+}
+
+function assignPaid(index, paidIndexes) {
+  const firstAt = index.first_commission ?? -1;
+  const secondAt = index.second_commission ?? -1;
+  let firstPaid = -1;
+  let secondPaid = -1;
+  const leftover = [];
+  for (const position of paidIndexes) {
+    if (secondAt >= 0 && position > secondAt && secondPaid < 0) {
+      secondPaid = position;
+      continue;
+    }
+    if (firstAt >= 0 && position > firstAt && (secondAt < 0 || position < secondAt) && firstPaid < 0) {
+      firstPaid = position;
+      continue;
+    }
+    leftover.push(position);
+  }
+  for (const position of leftover) {
+    if (firstPaid < 0) firstPaid = position;
+    else if (secondPaid < 0) secondPaid = position;
+  }
+  return { firstPaid, secondPaid };
+}
+
+function cell(row, position) {
+  if (!Array.isArray(row) || position == null || position < 0) return "";
+  return row[position];
+}
+
+function blankRow(row) {
+  if (!Array.isArray(row)) return false;
+  return row.every((value) => clip(value, 20) === "");
+}
+
+function touchRep(bucket, rep) {
+  const key = normalizeName(rep);
+  if (!key || bucket.byRep.has(key)) return;
+  bucket.byRep.set(key, { rep, rows: [] });
+}
+
+function pushRow(bucket, rep, row) {
+  const key = normalizeName(rep);
+  const entry = bucket.byRep.get(key) || { rep, rows: [] };
+  entry.rows.push(row);
+  bucket.byRep.set(key, entry);
+  bucket.approved += 1;
+}
+
+function sheetRow(raw, located, company, year, tab) {
+  const { index, paid } = located;
+  return {
+    company,
+    year,
+    tab,
+    job_no: clip(cell(raw, index.job_no), 80),
+    client: clip(cell(raw, index.client), 200),
+    date_sold: dateSold(cell(raw, index.date_sold)),
+    job_total: moneyCents(cell(raw, index.job_total)),
+    total_comm: moneyCents(cell(raw, index.total_comm)),
+    first_commission: moneyCents(cell(raw, index.first_commission)),
+    first_paid: checked(cell(raw, paid.firstPaid)),
+    second_commission: moneyCents(cell(raw, index.second_commission)),
+    second_paid: checked(cell(raw, paid.secondPaid)),
+    validated: checked(cell(raw, index.validated)),
+    notes: clip(cell(raw, index.notes), 1000),
+  };
+}
+
+function readSheets(rep, sheets, where, bucket, errors) {
+  if (!Array.isArray(sheets) || sheets.length === 0) {
+    errors.push(`${where}.sheets must include at least one year tab.`);
+    return;
+  }
+  touchRep(bucket, rep);
+  sheets.forEach((sheet, sheetIndex) => {
+    const label = `${where}.sheets[${sheetIndex}]`;
+    if (!sheet || typeof sheet !== "object" || Array.isArray(sheet)) {
+      errors.push(`${label} must be an object.`);
+      return;
+    }
+    const company = companyOf(sheet.company);
+    if (!company) {
+      errors.push(`${label}.company must be SWT or SSG.`);
+      return;
+    }
+    const located = locateHeaders(sheet.headers);
+    if (located.error) {
+      errors.push(`${label}: ${located.error}`);
+      return;
+    }
+    if (!Array.isArray(sheet.rows)) {
+      errors.push(`${label}.rows must be an array.`);
+      return;
+    }
+    const year = yearOf(sheet.year, sheet.tab);
+    const tab = clip(sheet.tab, 40) || (year ? `${company} ${year}` : company);
+    bucket.sheets += 1;
+    sheet.rows.forEach((raw, rowIndex) => {
+      if (bucket.approved + bucket.skipped >= MAX_ROWS) {
+        if (!bucket.capped) {
+          errors.push("Too many commission rows.");
+          bucket.capped = true;
+        }
+        return;
+      }
+      if (blankRow(raw)) return;
+      if (!Array.isArray(raw)) {
+        errors.push(`${label}.rows[${rowIndex}] must be an array.`);
+        return;
+      }
+      if (!checked(cell(raw, located.index.admin_approved))) {
+        bucket.skipped += 1;
+        return;
+      }
+      pushRow(bucket, rep, sheetRow(raw, located, company, year, tab));
+    });
+  });
+}
+
+function normalizedRow(raw, company) {
+  const year = yearOf(raw.year, raw.tab);
+  const tab = clip(raw.tab, 40) || (year ? `${company} ${year}` : company);
+  return {
+    company,
+    year,
+    tab,
+    job_no: clip(raw.job_no ?? raw.jobNo, 80),
+    client: clip(raw.client, 200),
+    date_sold: dateSold(raw.date_sold ?? raw.dateSold),
+    job_total: moneyCents(raw.job_total ?? raw.jobTotal),
+    total_comm: moneyCents(raw.total_comm ?? raw.totalComm),
+    first_commission: moneyCents(raw.first_commission ?? raw.firstCommission),
+    first_paid: checked(raw.first_paid ?? raw.firstPaid),
+    second_commission: moneyCents(raw.second_commission ?? raw.secondCommission),
+    second_paid: checked(raw.second_paid ?? raw.secondPaid),
+    validated: checked(raw.validated),
+    notes: clip(raw.notes, 1000),
+  };
+}
+
+function readNormalized(rows, bucket, errors) {
+  rows.forEach((raw, index) => {
+    if (bucket.approved + bucket.skipped >= MAX_ROWS) {
+      if (!bucket.capped) {
+        errors.push("Too many commission rows.");
+        bucket.capped = true;
+      }
+      return;
+    }
+    const where = `rows[${index}]`;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      errors.push(`${where} must be an object.`);
+      return;
+    }
+    const rep = clip(raw.rep, 120);
+    if (!rep) {
+      errors.push(`${where}.rep is required.`);
+      return;
+    }
+    const company = companyOf(raw.company);
+    if (!company) {
+      errors.push(`${where}.company must be SWT or SSG.`);
+      return;
+    }
+    const resolved = canonicalRepName(rep, bucket.knownReps);
+    if (resolved?.error) {
+      errors.push(`${where}.rep ${resolved.error}`);
+      return;
+    }
+    touchRep(bucket, resolved);
+    if (!checked(raw.admin_approved ?? raw.adminApproved)) {
+      bucket.skipped += 1;
+      return;
+    }
+    pushRow(bucket, resolved, normalizedRow(raw, company));
+  });
+}
+
+function finish(body, bucket, errors) {
+  if (bucket.byRep.size > MAX_REPS) errors.push("Too many reps.");
+  if (bucket.approved + bucket.skipped > MAX_ROWS) errors.push("Too many commission rows.");
+  if (errors.length) return { ok: false, errors: errors.slice(0, 12) };
+  const reps = [...bucket.byRep.values()]
+    .map((entry) => ({ rep: entry.rep, rows: entry.rows }))
+    .sort((a, b) => a.rep.localeCompare(b.rep));
+  return {
+    ok: true,
+    snapshot: {
+      version: 1,
+      updated_at: new Date().toISOString(),
+      generated_at: typeof body.generated_at === "string" ? body.generated_at.slice(0, 40) : null,
+      reps,
+    },
+    counts: {
+      reps: reps.length,
+      sheets: bucket.sheets,
+      approved: bucket.approved,
+      skipped_unapproved: bucket.skipped,
+    },
+  };
+}
+
+export function prepareCommissionSnapshot(body, options = {}) {
+  const errors = [];
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, errors: ["Body must be a JSON object."] };
+  }
+  const hasReps = body.reps != null;
+  const hasRows = body.rows != null;
+  if (hasReps && hasRows) {
+    return { ok: false, errors: ["Send either reps (sheet tabs) or rows (normalized), not both."] };
+  }
+  if (!hasReps && !hasRows) {
+    return { ok: false, errors: ["Send reps (sheet tabs) or rows (normalized commissions)."] };
+  }
+  const bucket = { byRep: new Map(), approved: 0, skipped: 0, sheets: 0, knownReps: options.knownReps || [] };
+  if (hasRows) {
+    if (!Array.isArray(body.rows)) return { ok: false, errors: ["rows must be an array."] };
+    readNormalized(body.rows, bucket, errors);
+    return finish(body, bucket, errors);
+  }
+  if (!Array.isArray(body.reps)) return { ok: false, errors: ["reps must be an array."] };
+  body.reps.forEach((entry, index) => {
+    const where = `reps[${index}]`;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      errors.push(`${where} must be an object.`);
+      return;
+    }
+    const rep = clip(entry.rep, 120);
+    if (!rep) {
+      errors.push(`${where}.rep is required.`);
+      return;
+    }
+    const resolved = canonicalRepName(rep, bucket.knownReps);
+    if (resolved?.error) {
+      errors.push(`${where}.rep ${resolved.error}`);
+      return;
+    }
+    readSheets(resolved, entry.sheets, where, bucket, errors);
+  });
+  return finish(body, bucket, errors);
+}
+
+function dollars(cents) {
+  return (Number(cents) || 0) / 100;
+}
+
+function sumCents(rows, field) {
+  return rows.reduce((total, row) => total + (Number(row[field]) || 0), 0);
+}
+
+function totals(rows) {
+  let paid = 0;
+  let unpaid = 0;
+  for (const row of rows) {
+    paid += row.first_paid ? Number(row.first_commission) || 0 : 0;
+    unpaid += row.first_paid ? 0 : Number(row.first_commission) || 0;
+    paid += row.second_paid ? Number(row.second_commission) || 0 : 0;
+    unpaid += row.second_paid ? 0 : Number(row.second_commission) || 0;
+  }
+  return {
+    approved: dollars(sumCents(rows, "total_comm")),
+    paid: dollars(paid),
+    unpaid: dollars(unpaid),
+    count: rows.length,
+  };
+}
+
+function publicRow(row) {
+  return {
+    company: row.company,
+    year: row.year || "",
+    tab: row.tab || "",
+    jobNo: row.job_no || "",
+    client: row.client || "",
+    date: row.date_sold || "",
+    jobTotal: dollars(row.job_total),
+    totalComm: dollars(row.total_comm),
+    firstCommission: dollars(row.first_commission),
+    firstPaid: Boolean(row.first_paid),
+    secondCommission: dollars(row.second_commission),
+    secondPaid: Boolean(row.second_paid),
+    validated: Boolean(row.validated),
+    notes: row.notes || "",
+  };
+}
+
+function sortRows(rows) {
+  return [...rows].sort((a, b) => {
+    const year = String(b.year || "").localeCompare(String(a.year || ""));
+    if (year) return year;
+    const date = String(b.date_sold || "").localeCompare(String(a.date_sold || ""));
+    if (date) return date;
+    return String(a.job_no || "").localeCompare(String(b.job_no || ""));
+  });
+}
+
+function keptRow(row) {
+  return row && row.admin_approved !== false && (row.company === "SWT" || row.company === "SSG");
+}
+
+export function rowsForRep(store, repName) {
+  if (!store || store.unavailable || !Array.isArray(store.reps) || !repName) return [];
+  const match = store.reps.find((entry) => sameRep(entry?.rep, repName));
+  if (!match || !Array.isArray(match.rows)) return [];
+  return sortRows(match.rows.filter(keptRow));
+}
+
+function rowsForAll(store) {
+  if (!store || store.unavailable || !Array.isArray(store.reps)) return [];
+  const rows = [];
+  for (const entry of store.reps) {
+    if (!entry?.rep || !Array.isArray(entry.rows)) continue;
+    for (const row of entry.rows) {
+      if (!keptRow(row)) continue;
+      rows.push({ ...row, rep: entry.rep });
+    }
+  }
+  return rows;
+}
+
+export function repHasCommission(store, repName) {
+  return rowsForRep(store, repName).length > 0;
+}
+
+function groupReps(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    const name = firstName(row.rep) || "Rep";
+    const entry = map.get(name) || { name, rows: [] };
+    entry.rows.push(row);
+    map.set(name, entry);
+  }
+  return [...map.values()]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((entry) => ({
+      name: entry.name,
+      totals: totals(entry.rows),
+      rows: sortRows(entry.rows).map(publicRow),
+    }));
+}
+
+function companyBlock(rows, company, grouped) {
+  const mine = sortRows(rows.filter((row) => row.company === company));
+  const block = { totals: totals(mine), rows: mine.map(publicRow) };
+  if (grouped) block.reps = groupReps(mine);
+  return block;
+}
+
+export function commissionView(store, repName, options = {}) {
+  const all = Boolean(options.all) && !repName;
+  if (!repName && !all) return { status: "pick_rep" };
+  if (store?.unavailable) return { status: "unavailable" };
+  const rows = all ? rowsForAll(store) : rowsForRep(store, repName);
+  return {
+    status: "ready",
+    scope: all ? "all" : "rep",
+    updatedAt: store?.updated_at || null,
+    totals: totals(rows),
+    swt: companyBlock(rows, "SWT", all),
+    ssg: companyBlock(rows, "SSG", all),
+  };
+}
+
+function cleanStoredRow(row) {
+  if (!keptRow(row)) return null;
+  return {
+    company: row.company,
+    year: clip(row.year, 4),
+    tab: clip(row.tab, 40),
+    job_no: clip(row.job_no, 80),
+    client: clip(row.client, 200),
+    date_sold: clip(row.date_sold, 40),
+    job_total: Number(row.job_total) || 0,
+    total_comm: Number(row.total_comm) || 0,
+    first_commission: Number(row.first_commission) || 0,
+    first_paid: Boolean(row.first_paid),
+    second_commission: Number(row.second_commission) || 0,
+    second_paid: Boolean(row.second_paid),
+    validated: Boolean(row.validated),
+    notes: clip(row.notes, 1000),
+  };
+}
+
+export function mergeCommissionSnapshots(existing, incoming) {
+  const byRep = new Map();
+  for (const entry of existing?.reps || []) {
+    const rep = clip(entry?.rep, 120);
+    const key = normalizeName(rep);
+    if (!key) continue;
+    byRep.set(key, { rep, rows: (entry.rows || []).map(cleanStoredRow).filter(Boolean) });
+  }
+  for (const entry of incoming?.reps || []) {
+    const rep = clip(entry?.rep, 120);
+    const key = normalizeName(rep);
+    if (!key) continue;
+    const rows = (entry.rows || []).map(cleanStoredRow).filter(Boolean);
+    if (!rows.length) byRep.delete(key);
+    else byRep.set(key, { rep, rows });
+  }
+  const reps = [...byRep.values()]
+    .filter((entry) => entry.rows.length)
+    .sort((a, b) => a.rep.localeCompare(b.rep));
+  return {
+    version: 1,
+    updated_at: incoming?.updated_at || new Date().toISOString(),
+    generated_at: typeof incoming?.generated_at === "string" ? incoming.generated_at : null,
+    reps,
+  };
+}

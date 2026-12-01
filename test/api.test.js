@@ -180,20 +180,135 @@ test("failed codes are rate limited", async () => {
   assert.equal(blocked.status, 429);
 });
 
-test("commission is stored and never returned to the dashboard", async () => {
+const COMMISSION_HEADERS = [
+  "Client", "Zoho #", "Job #", "", "", "", "LOC", "Date Sold", "Job Total", "Total Comm",
+  "1st Commission", "Comm Paid", "", "2nd Commission", "Comm Paid", "", "Over/Under", "Csht",
+  "Notes", "Validated", "Validator Note", "Admin Approved",
+];
+
+function commissionSheet(company, tab, rows) {
+  return { company, tab, headers: COMMISSION_HEADERS, rows };
+}
+
+function commissionRep(rep, sheets) {
+  return { generated_at: "2026-12-01T00:00:00Z", reps: [{ rep, sheets }] };
+}
+
+test("each rep upload keeps only that rep's TRUE rows and the admin sees all", async () => {
   await ingest(post(upload, { authorization: "Bearer ingest-test-token" }));
-  const saved = await commission(
+  const rejected = await commission(
     post({ marker: "secret-payout-999" }, { authorization: "Bearer commission-test-token" }),
   );
-  assert.equal(saved.status, 200);
-  assert.equal(memoryCommission().payload.marker, "secret-payout-999");
+  assert.equal(rejected.status, 400);
+  assert.equal(memoryCommission(), null);
+
+  const wrong = await commission(
+    post(commissionRep("Ada", [commissionSheet("swt", "SWT 2026", [])]), { authorization: "Bearer nope" }),
+  );
+  assert.equal(wrong.status, 401);
+  assert.equal(memoryCommission(), null);
+
+  const ada = await commission(
+    post(
+      commissionRep("Ada", [
+        commissionSheet("swt", "SWT 2026", [
+          ["Pinetree Sample", "Z-HIDE", "J-100", "NOT-A-FIELD", "", "", "CO", "3/2/2026", 100, 30, 20, "TRUE", "NOT-A-FIELD", 10, "FALSE", "", 0, "", "demo row", "TRUE", "validator-off", "TRUE"],
+          ["Hidden Sample", "Z-9", "J-999", "", "", "", "CO", "3/4/2026", 999, 999, 999, "TRUE", "", 0, "FALSE", "", 0, "", "do not keep", "FALSE", "", "FALSE"],
+        ]),
+        commissionSheet("ssg", "SSG 2026", [
+          ["Harbor Sample", "Z-2", "J-200", "", "", "", "CO", "4/1/2026", 20, 10, 10, "FALSE", "", 0, "FALSE", "", 0, "", "", "TRUE", "", "TRUE"],
+        ]),
+      ]),
+      { authorization: "Bearer commission-test-token" },
+    ),
+  );
+  assert.equal(ada.status, 200);
+  assert.equal(ada.body.counts.approved, 2);
+  assert.equal(ada.body.counts.skipped_unapproved, 1);
+  assert.equal(ada.body.counts.stored_reps, 1);
+  assert.equal(memoryCommission().reps[0].rep, "Ada Example");
+  const stored = JSON.stringify(memoryCommission());
+  assert.equal(stored.includes("Hidden Sample"), false);
+  assert.equal(stored.includes("secret-payout-999"), false);
+  assert.equal(stored.includes("NOT-A-FIELD"), false);
+  assert.equal(stored.includes("validator-off"), false);
+
+  const ben = await commission(
+    post(
+      commissionRep("Ben Sample", [
+        commissionSheet("swt", "SWT 2026", [
+          ["Glass Sample Co", "Z-3", "J-7", "", "", "", "CO", "5/1/2026", 40, 5, 5, "TRUE", "", 0, "FALSE", "", 0, "", "", "TRUE", "", "TRUE"],
+        ]),
+      ]),
+      { authorization: "Bearer commission-test-token" },
+    ),
+  );
+  assert.equal(ben.status, 200);
+  assert.equal(ben.body.counts.stored_reps, 2);
+
+  const adaLogin = await login(post({ name: "Ada", code: "test-code" }, {}, "10.4.0.1"));
+  const adaDash = await dashboard({
+    method: "GET",
+    headers: { cookie: adaLogin.headers["Set-Cookie"] },
+    url: "/api/data/dashboard?company=SWT&rep=jenny",
+  });
+  assert.equal(adaDash.body.commission.scope, "rep");
+  assert.equal(adaDash.body.commission.totals.approved, 40);
+  assert.equal(adaDash.body.commission.totals.paid, 20);
+  assert.equal(adaDash.body.commission.totals.unpaid, 20);
+  assert.equal(adaDash.body.commission.swt.rows.some((row) => row.client === "Pinetree Sample"), true);
+  assert.equal(JSON.stringify(adaDash.body).includes("Glass Sample Co"), false);
+  assert.equal(JSON.stringify(adaDash.body).includes("Hidden Sample"), false);
+  assert.equal(JSON.stringify(adaDash.body).includes("Ada Example"), false);
+
   const jenny = await login(post({ name: "Jenny", code: "test-code" }, {}, "10.4.0.4"));
   const admin = await dashboard({
     method: "GET",
     headers: { cookie: jenny.headers["Set-Cookie"] },
     url: "/api/data/dashboard?company=SWT",
   });
+  assert.equal(admin.body.commission.scope, "all");
+  assert.equal(admin.body.demoRep.label, "Jenny (rep view)");
+  assert.deepEqual(admin.body.commission.swt.reps.map((group) => group.name), ["Ada", "Ben"]);
+  assert.equal(admin.body.commission.ssg.reps.map((group) => group.name).join(","), "Ada");
+  assert.equal(JSON.stringify(admin.body.commission).includes("Ada Example"), false);
+  assert.equal(JSON.stringify(admin.body.commission).includes("Hidden Sample"), false);
   assert.equal(JSON.stringify(admin.body).includes("secret-payout-999"), false);
-  assert.deepEqual(admin.body.commission, { status: "coming_soon" });
+
+  const jennyView = await dashboard({
+    method: "GET",
+    headers: { cookie: jenny.headers["Set-Cookie"] },
+    url: "/api/data/dashboard?rep=jenny&company=SGC",
+  });
+  assert.equal(jennyView.body.viewingDemo, true);
+  assert.equal(jennyView.body.company, "SWT");
+  assert.equal(jennyView.body.commission.scope, "rep");
+  assert.equal(jennyView.body.commission.totals.count, 0);
+  assert.equal(JSON.stringify(jennyView.body).includes("Pinetree Sample"), false);
+
+  const adaKey = admin.body.leaderboard.find((row) => row.name === "Ada").repKey;
+  const drilled = await dashboard({
+    method: "GET",
+    headers: { cookie: jenny.headers["Set-Cookie"] },
+    url: `/api/data/dashboard?company=SWT&rep=${adaKey}`,
+  });
+  assert.equal(drilled.body.commission.scope, "rep");
+  assert.equal(drilled.body.commission.swt.rows.some((row) => row.client === "Glass Sample Co"), false);
+  assert.equal(drilled.body.commission.swt.rows.some((row) => row.client === "Pinetree Sample"), true);
+
+  const clearAda = await commission(
+    post(
+      commissionRep("Ada Example", [
+        commissionSheet("swt", "SWT 2026", [
+          ["Hidden Sample", "", "J-1", "", "", "", "", "3/2/2026", 1, 1, 1, "FALSE", "", 0, "FALSE", "", "", "", "", "", "", "FALSE"],
+        ]),
+      ]),
+      { authorization: "Bearer commission-test-token" },
+    ),
+  );
+  assert.equal(clearAda.status, 200);
+  assert.equal(clearAda.body.counts.stored_reps, 1);
+  assert.equal(memoryCommission().reps[0].rep, "Ben Sample");
+  assert.equal(JSON.stringify(memoryCommission()).includes("Pinetree Sample"), false);
 });
 });

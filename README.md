@@ -1,6 +1,6 @@
 # Scottish Group Companies rep dashboard
 
-Sales dashboards for **Scottish Window Tinting (SWT)**, **Scottish Stained Glass (SSG)**, and **Scottish Home Improvements (SHI)**. Each active rep signs in to their own sales. Jenny's login is the admin view for every company. The page shows sales only. Commission is stored for a later update and is not shown.
+Sales dashboards for **Scottish Window Tinting (SWT)**, **Scottish Stained Glass (SSG)**, and **Scottish Home Improvements (SHI)**. Each active rep signs in to their own sales. Jenny's login is the admin view for every company. Approved commission rows, once uploaded, show on that rep's Commissions tab. The admin tab lists every rep. Unapproved rows are not stored.
 
 Real job files, rep codes, and sign-in codes are not part of this repository. The browser downloads no sales file until someone signs in, and the static site contains none.
 
@@ -14,7 +14,7 @@ Display names in the dashboard are the first name only (`Ada Example` is shown a
 
 On the admin company view, pick two or more reps, then Year vs year, Month vs month, or Quarter vs quarter. Quarters are calendar quarters of Month Sold on that sheet tab. Check “Second period” to put the same reps side by side for another year, month, or quarter. Rep logins cannot request that comparison.
 
-Jenny's login opens on **SGC**, the three companies together: 2025 versus 2026, a same-date year-to-date line, monthly and quarterly charts, 2026 mix, the top five reps, and the largest jobs. That view has no rep comparison and no recent-jobs list. A rep login never receives it.
+Jenny's login opens on **SGC**, the three companies together: 2025 versus 2026, a same-date year-to-date line, monthly and quarterly charts, 2026 mix, the top five reps, and the largest jobs. That view has no rep comparison and no recent-jobs list. A rep login never receives it. The same login can open **Jenny (rep view)** for Jenny's own approved commissions. A separate dropdown name is optional: add a rep record whose `rep` is `Jenny` to the local login file, hash it, and replace `DASHBOARD_LOGINS`. No new environment variable is required. Do not commit the login file.
 
 For the first setup, put `0000` in the gitignored login file for every person. Change one person's code later by editing that file and replacing the `DASHBOARD_LOGINS` value. No application change is required.
 
@@ -142,15 +142,13 @@ DATA_INGEST_URL=https://<preview-host> DATA_INGEST_TOKEN=... node scripts/push-d
 
 The folder contains `swt_jobs.json`, `ssg_jobs.json`, and `reps.json`. Add `shi_jobs.json` when Scottish Home Improvements should be included; the script sends that file only when it is present. The script posts to `/api/ingest/data`. Keep the JSON under about 4 MB.
 
-Commission, when a later job has it, is a separate store:
-
-`POST /api/ingest/commission` with `Authorization: Bearer <COMMISSION_INGEST_TOKEN>` and any JSON object. The dashboard does not read it. The page shows “Commission coming soon”.
+Commissions are a separate store. `POST /api/ingest/commission` with `Authorization: Bearer <COMMISSION_INGEST_TOKEN>`. The payload shape, the `TRUE` / `FALSE` checkbox strings, and the per-rep upload rules are in [docs/COMMISSIONS_INGEST.md](docs/COMMISSIONS_INGEST.md). One upload updates the reps it names and leaves the others in place. The server keeps rows whose Admin Approved cell is `TRUE` and drops the rest.
 
 ## Storage and Vercel
 
 Sales and commission each live in one private Vercel Blob object (`BLOB_READ_WRITE_TOKEN`). Readers see the previous full snapshot or the new one, not a half-written company.
 
-Set these names on the **Preview** environment. Do not redeploy production from this branch. Production on `main` is still the previous demo until this branch is approved.
+Set these names on **Production** and **Preview**.
 
 | Name | Purpose |
 | --- | --- |
@@ -158,7 +156,7 @@ Set these names on the **Preview** environment. Do not redeploy production from 
 | `DASHBOARD_LOGINS` | Hashed sign-in records from `scripts/hash-logins.mjs` |
 | `SESSION_SECRET` | Signs the session cookie |
 | `DATA_INGEST_TOKEN` | Bearer token for the hourly sales upload |
-| `COMMISSION_INGEST_TOKEN` | Bearer token for the future commission upload |
+| `COMMISSION_INGEST_TOKEN` | Bearer token for the commission upload |
 | `DASHBOARD_EXCLUDE_REPS` | Optional extra non-person codes, comma-separated |
 
 In the Vercel dashboard, create a **private** Blob store and connect it to this project so `BLOB_READ_WRITE_TOKEN` is created. Add the other values as secrets. `DATA_STORE=memory` is for local tests only.

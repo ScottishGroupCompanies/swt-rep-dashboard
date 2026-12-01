@@ -87,6 +87,7 @@
     @media (max-width: 960px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); margin-bottom: 14px; min-width: 0; }
     .card h2 { margin: 0 0 4px; font-size: 1.05rem; color: var(--navy); }
+    .card h3 { margin: 16px 0 4px; font-size: .95rem; color: var(--navy); }
     .card .caption { color: var(--muted); font-size: .82rem; margin: 0 0 14px; }
     .chart-wrap { position: relative; height: 280px; min-width: 0; }
     .chart-wrap canvas { max-width: 100%; }
@@ -99,6 +100,7 @@
     .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .72rem; font-weight: 600; background: #eef2f7; color: var(--navy); }
     .pill.warn { background: #fff7ed; color: var(--warn); }
     .pill.muted { background: #f1f5f9; color: var(--muted); }
+    .pill.ok { background: #ecfdf3; color: var(--ok); }
     .pill.danger { background: #fef2f2; color: var(--danger); }
     .name-button { border: 0; background: transparent; color: var(--navy); font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-align: left; }
     .state-bars { display: flex; flex-direction: column; gap: 8px; }
@@ -166,14 +168,16 @@
         </div>
       </div>
       <div class="filters">
+        <div class="switch" id="sectionSwitch" role="group" aria-label="Section"></div>
         <div class="switch" id="companySwitch" role="group" aria-label="Company"></div>
         <label>Sheet year <select id="yearSelect"></select></label>
+        <button type="button" id="jennyRep" data-demo-rep="jenny" hidden>Jenny (rep view)</button>
         <button type="button" id="signOut">Sign out</button>
       </div>
     </header>
     <button type="button" id="back" class="back-link" hidden>All reps</button>
     <div id="dash"></div>
-    <footer class="site">Scottish Group Companies. Sales are pre-fee job totals. The year is the sheet tab. The month is Month Sold.</footer>
+    <footer class="site">Scottish Group Companies. Sales are pre-fee job totals. The year is the sheet tab. The month is Month Sold. Commissions are admin-approved rows only.</footer>
   </main>
   <script type="module" src="./dashboard.js"></script>
 </body>

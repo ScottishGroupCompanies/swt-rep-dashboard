@@ -62,14 +62,19 @@ export async function writeSnapshot(snapshot) {
   await writeBlob(SALES_PATH, snapshot);
 }
 
-export async function writeCommission(payload) {
-  const stored = { updated_at: new Date().toISOString(), payload };
+export async function readCommission() {
+  if (storageMode() === "memory") return memory.commission;
+  if (storageMode() !== "blob") unconfigured();
+  return readBlob(COMMISSION_PATH);
+}
+
+export async function writeCommission(snapshot) {
   if (storageMode() === "memory") {
-    memory.commission = stored;
+    memory.commission = snapshot;
     return;
   }
   if (storageMode() !== "blob") unconfigured();
-  await writeBlob(COMMISSION_PATH, stored);
+  await writeBlob(COMMISSION_PATH, snapshot);
 }
 
 export function memoryCommission() {
