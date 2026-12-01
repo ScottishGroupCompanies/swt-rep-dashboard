@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+delete process.env.DASHBOARD_SWT_REPS;
 import test from "node:test";
 import { compareReps } from "../src/rep-compare.js";
 import { companyLabel, loginCandidates, normalizeCompany, repKey } from "../src/reps.js";

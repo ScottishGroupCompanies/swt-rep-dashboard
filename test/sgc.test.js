@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+delete process.env.DASHBOARD_SWT_REPS;
 import test from "node:test";
 import { buildSgcReport } from "../src/sgc.js";
 import { prepareSnapshot } from "../src/sales.js";

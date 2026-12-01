@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+delete process.env.DASHBOARD_SWT_REPS;
 import { describe, test } from "node:test";
 import { hashCode } from "../src/auth.js";
 import { repKey } from "../src/reps.js";
