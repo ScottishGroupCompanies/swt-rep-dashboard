@@ -7,6 +7,7 @@
 import { canonicalDate } from "./months.js";
 import { firstName } from "./reps.js";
 import { allJobs } from "./sales.js";
+import { repLabel } from "./swt-reps.js";
 
 export const JENNY_REP = "Jenny";
 
@@ -15,11 +16,11 @@ const MAX_REPS = 500;
 const COMPANIES = ["SWT", "SSG"];
 
 const HEADER_FIELDS = [
-  ["client", ["client"]],
+  ["client", ["client", "customer"]],
   ["job_no", ["job #", "job#", "job no", "job no.", "job number"]],
   ["date_sold", ["date sold"]],
-  ["job_total", ["job total"]],
-  ["total_comm", ["total comm", "total commission"]],
+  ["job_total", ["job total", "pre fee $", "pre fee", "post tax"]],
+  ["total_comm", ["total comm", "total commission", "comm"]],
   ["first_commission", ["1st commission", "1st comm", "first commission"]],
   ["second_commission", ["2nd commission", "2nd comm", "second commission"]],
   ["validated", ["validated"]],
@@ -161,6 +162,7 @@ function locateHeaders(headers) {
   if (!Array.isArray(headers)) return { error: "headers must be an array." };
   const index = {};
   const paid = [];
+  const paidChecks = [];
   headers.forEach((header, position) => {
     const key = normalizeHeader(header);
     if (!key) return;
@@ -168,12 +170,54 @@ function locateHeaders(headers) {
       paid.push(position);
       return;
     }
+    if ((key === "1st pd date" || key === "1st paid date") && index.firstPaidDate == null) {
+      index.firstPaidDate = position;
+      return;
+    }
+    if ((key === "2nd pd date" || key === "2nd paid date") && index.secondPaidDate == null) {
+      index.secondPaidDate = position;
+      return;
+    }
+    if ((key === "dh vrfy" || key === "ah" || key === "bp") && !paidChecks.includes(position)) {
+      paidChecks.push(position);
+      return;
+    }
+    if (/^zoho\b/.test(key) && index.zoho == null) {
+      index.zoho = position;
+      return;
+    }
     for (const [field, aliases] of HEADER_FIELDS) {
       if (aliases.includes(key) && index[field] == null) index[field] = position;
     }
   });
   if (index.admin_approved == null) return { error: "Admin Approved column is required." };
-  return { index, paid: assignPaid(index, paid) };
+  const checks = assignPaidChecks(index, paidChecks);
+  return { index, paid: assignPaid(index, paid), ...checks };
+}
+
+function assignPaidChecks(index, checks) {
+  const firstAt = index.firstPaidDate ?? -1;
+  const secondAt = index.secondPaidDate ?? -1;
+  let firstPaidCheck = -1;
+  let secondPaidCheck = -1;
+  for (const position of checks) {
+    if (secondAt >= 0 && position > secondAt && secondPaidCheck < 0) {
+      secondPaidCheck = position;
+      continue;
+    }
+    if (firstAt >= 0 && position > firstAt && (secondAt < 0 || position < secondAt) && firstPaidCheck < 0) {
+      firstPaidCheck = position;
+      continue;
+    }
+    if (firstPaidCheck < 0) firstPaidCheck = position;
+    else if (secondPaidCheck < 0) secondPaidCheck = position;
+  }
+  return {
+    firstPaidDate: firstAt,
+    secondPaidDate: secondAt,
+    firstPaidCheck,
+    secondPaidCheck,
+  };
 }
 
 function assignPaid(index, paidIndexes) {
@@ -225,8 +269,42 @@ function pushRow(bucket, rep, row) {
   else bucket.pending += 1;
 }
 
+function paidFlags(raw, located) {
+  const dated = (position) => position >= 0 && Boolean(dateSold(cell(raw, position)));
+  const ticked = (position) => position >= 0 && checked(cell(raw, position));
+  return {
+    first_paid: dated(located.firstPaidDate) || ticked(located.firstPaidCheck) || ticked(located.paid?.firstPaid),
+    second_paid: dated(located.secondPaidDate) || ticked(located.secondPaidCheck) || ticked(located.paid?.secondPaid),
+  };
+}
+
+function inferDateColumn(rows, index) {
+  const neighbors = new Set();
+  const addNeighbors = (at) => {
+    if (at == null || at < 0) return;
+    if (at > 0) neighbors.add(at - 1);
+    neighbors.add(at + 1);
+  };
+  addNeighbors(index.loc);
+  addNeighbors(index.zoho);
+  const used = new Set(Object.values(index).filter((value) => typeof value === "number" && value >= 0));
+  const data = (rows || []).filter((row) => Array.isArray(row) && !blankRow(row));
+  let best = null;
+  let bestCount = 0;
+  for (const column of neighbors) {
+    if (used.has(column)) continue;
+    const count = data.filter((row) => dateSold(cell(row, column))).length;
+    if (count > bestCount) {
+      best = column;
+      bestCount = count;
+    }
+  }
+  return bestCount > 0 ? best : null;
+}
+
 function sheetRow(raw, located, company, year, tab) {
-  const { index, paid } = located;
+  const { index } = located;
+  const paid = paidFlags(raw, located);
   return {
     company,
     year,
@@ -238,9 +316,9 @@ function sheetRow(raw, located, company, year, tab) {
     job_total: moneyCents(cell(raw, index.job_total)),
     total_comm: moneyCents(cell(raw, index.total_comm)),
     first_commission: moneyCents(cell(raw, index.first_commission)),
-    first_paid: checked(cell(raw, paid.firstPaid)),
+    first_paid: paid.first_paid,
     second_commission: moneyCents(cell(raw, index.second_commission)),
-    second_paid: checked(cell(raw, paid.secondPaid)),
+    second_paid: paid.second_paid,
     validated: checked(cell(raw, index.validated)),
     notes: clip(cell(raw, index.notes), 1000),
     admin_approved: checked(cell(raw, index.admin_approved)),
@@ -268,6 +346,10 @@ function readSheets(rep, sheets, where, bucket, errors) {
     if (located.error) {
       errors.push(`${label}: ${located.error}`);
       return;
+    }
+    if (located.index.date_sold == null && Array.isArray(sheet.rows)) {
+      const inferred = inferDateColumn(sheet.rows, located.index);
+      if (inferred != null) located.index.date_sold = inferred;
     }
     if (!Array.isArray(sheet.rows)) {
       errors.push(`${label}.rows must be an array.`);
@@ -531,7 +613,7 @@ export function repHasCommission(store, repName) {
 function groupReps(rows) {
   const map = new Map();
   for (const row of rows) {
-    const name = firstName(row.rep) || "Rep";
+    const name = repLabel(row.rep, row.company) || "Rep";
     const entry = map.get(name) || { name, rows: [] };
     entry.rows.push(row);
     map.set(name, entry);
@@ -559,7 +641,7 @@ function pendingView(rows, grouped) {
     totalComm: dollars(sumCents(sorted, "total_comm")),
     jobTotal: dollars(sumCents(sorted, "job_total")),
     rows: sorted.map((row) => ({
-      ...(grouped ? { name: firstName(row.rep) || "" } : {}),
+      ...(grouped ? { name: repLabel(row.rep, row.company) || "" } : {}),
       company: row.company,
       year: row.year || "",
       jobNo: row.job_no || "",

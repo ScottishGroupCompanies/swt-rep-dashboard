@@ -33,7 +33,7 @@ Do not commit the JSON file.
 
 Use this shape for the Zoho export. One object per rep. Each company year tab is one sheet. Row 1 of the sheet (the title) is not sent. `headers` is row 2. `rows` are the data rows from row 3 on.
 
-Columns are matched by header name, not by letter. Blank header cells are ignored. The first `Comm Paid` column that belongs to `1st Commission` is the first paid flag. The `Comm Paid` column after `2nd Commission` is the second paid flag.
+Columns are matched by header name, not by letter. Blank header cells are ignored. These headers also match: `Customer` is the client, `Pre Fee $` / `Pre Fee` / `Post Tax` is the job total, and `Comm` is total commission. A date in `1st Pd Date` or `2nd Pd Date` marks that commission paid, and so does a checked `DH Vrfy`, `AH`, or `BP` box after that date. If Date Sold has a blank header, the date column is the one beside LOC or Zoho # whose cells are dates. A missing date is stored blank and shown as “No date” on the pending list. The first of two side-by-side blocks is the one that is read. The first `Comm Paid` column that belongs to `1st Commission` is still the first paid flag when those columns are used.
 
 `rep` is matched to the rep already on the dashboard. Send the Designer full name, such as `Ada Example`. A single first name is accepted only when exactly one dashboard rep has that first name; it is stored as that full name. A name that is not on the dashboard yet is stored as typed. Jenny's demo sheet uses `Jenny`.
 
