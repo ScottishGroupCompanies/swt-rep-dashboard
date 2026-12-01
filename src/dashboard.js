@@ -555,7 +555,7 @@ function monthBody(commission, key, undated) {
 function commissionMonthCard(data) {
   const commission = data.commission || {};
   const approved = approvedRows(commission);
-  const options = monthOptions(approved, new Date());
+  const options = monthOptions(approved, new Date(), commission.pending?.rows || []);
   const current = currentMonthKey(new Date());
   const selected = options.some((option) => option.key === view.commissionMonth) ? view.commissionMonth : current;
   view.commissionMonth = selected;

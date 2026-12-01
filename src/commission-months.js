@@ -72,13 +72,22 @@ export function monthCommission(approvedRows, pendingRows, key) {
   };
 }
 
-export function monthOptions(approvedRows, now = new Date()) {
-  const keys = new Set([currentMonthKey(now)]);
+export function monthOptions(approvedRows, now = new Date(), pendingRows = []) {
+  const current = currentMonthKey(now);
+  const year = current.slice(0, 4);
+  const keys = new Set();
+  for (let month = 1; month <= 12; month += 1) {
+    keys.add(`${year}-${String(month).padStart(2, "0")}`);
+  }
   let undated = 0;
   for (const row of approvedRows || []) {
     const key = soldMonth(row.date);
     if (key) keys.add(key);
     else undated += 1;
+  }
+  for (const row of pendingRows || []) {
+    const key = soldMonth(row.date);
+    if (key) keys.add(key);
   }
   const options = [...keys].sort((a, b) => b.localeCompare(a)).map((key) => ({ key, label: monthLabel(key) }));
   if (undated) options.push({ key: "undated", label: monthLabel("undated") });
