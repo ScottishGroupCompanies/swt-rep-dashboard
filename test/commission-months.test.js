@@ -12,7 +12,7 @@ test("Date Sold groups into a month and rejects unusable dates", () => {
   assert.equal(currentMonthKey(now), "2026-12");
 });
 
-test("the selector lists months with approved jobs plus the current month", () => {
+test("the selector lists every month of the current year plus earlier months with data", () => {
   const options = monthOptions(
     [
       { date: "2026-03-02", totalComm: 30, company: "SWT" },
@@ -23,10 +23,28 @@ test("the selector lists months with approved jobs plus the current month", () =
   );
   assert.deepEqual(
     options.map((option) => option.key),
-    ["2026-12", "2026-03", "2025-11", "undated"],
+    [
+      "2026-12",
+      "2026-11",
+      "2026-10",
+      "2026-09",
+      "2026-08",
+      "2026-07",
+      "2026-06",
+      "2026-05",
+      "2026-04",
+      "2026-03",
+      "2026-02",
+      "2026-01",
+      "2025-11",
+      "undated",
+    ],
   );
   assert.equal(options[0].label, "December 2026");
+  assert.equal(options.find((option) => option.key === "2026-01").label, "January 2026");
   assert.equal(options.at(-1).label, "No date sold");
+  assert.equal(monthCommission([], [], "2026-06").approved, 0);
+  assert.equal(monthCommission([], [], "2026-06").count, 0);
 });
 
 test("a month totals approved commission only and splits SWT and SSG", () => {
