@@ -1,6 +1,6 @@
 # Scottish Group Companies rep dashboard
 
-Sales dashboards for **Scottish Window Tinting (SWT)**, **Scottish Stained Glass (SSG)**, and **Scottish Home Improvements (SHI)**. Each active rep signs in to their own sales. Jenny's login is the admin view for every company. Approved commission rows, once uploaded, show on that rep's Commissions tab. The admin tab lists every rep. Unapproved rows are not stored.
+Sales dashboards for **Scottish Window Tinting (SWT)**, **Scottish Stained Glass (SSG)**, and **Scottish Home Improvements (SHI)**. Each active rep signs in to their own sales. **Admin** is the login for every company. **Jenny** is a rep login. Approved commission rows show on each rep's Commissions tab, and the admin tab lists every rep. Rows that are not admin-approved are stored and listed as pending. They are not part of the approved totals.
 
 Real job files, rep codes, and sign-in codes are not part of this repository. The browser downloads no sales file until someone signs in, and the static site contains none.
 
@@ -14,7 +14,7 @@ Display names in the dashboard are the first name only (`Ada Example` is shown a
 
 On the admin company view, pick two or more reps, then Year vs year, Month vs month, or Quarter vs quarter. Quarters are calendar quarters of Month Sold on that sheet tab. Check “Second period” to put the same reps side by side for another year, month, or quarter. Rep logins cannot request that comparison.
 
-Jenny's login opens on **SGC**, the three companies together: 2025 versus 2026, a same-date year-to-date line, monthly and quarterly charts, 2026 mix, the top five reps, and the largest jobs. That view has no rep comparison and no recent-jobs list. A rep login never receives it. The same login can open **Jenny (rep view)** for Jenny's own approved commissions. A separate dropdown name is optional: add a rep record whose `rep` is `Jenny` to the local login file, hash it, and replace `DASHBOARD_LOGINS`. No new environment variable is required. Do not commit the login file.
+The **Admin** login opens on **SGC**, the three companies together: 2025 versus 2026, a same-date year-to-date line, monthly and quarterly charts, 2026 mix, the top five reps, and the largest jobs. That view has no rep comparison and no recent-jobs list. A rep login never receives it. Jenny signs in as **Jenny** and sees only her own sales and commissions. Her sales totals use every job total on her commission sheet. Do not commit the login file.
 
 For the first setup, put `0000` in the gitignored login file for every person. Change one person's code later by editing that file and replacing the `DASHBOARD_LOGINS` value. No application change is required.
 
@@ -27,7 +27,7 @@ node scripts/hash-logins.mjs
 Or build the list from a local `reps.json` (active people only, one login per person, `HOO` skipped):
 
 ```bash
-LOGINS_CODE='0000' node scripts/hash-logins.mjs --from-reps /secure/reps.json --admin Jenny
+LOGINS_CODE='0000' node scripts/hash-logins.mjs --from-reps /secure/reps.json --admin Admin
 ```
 
 Paste the printed JSON into the `DASHBOARD_LOGINS` environment variable. `logins.local.json` is gitignored. The script prints hashes, not the codes.
@@ -36,7 +36,8 @@ Login records look like:
 
 ```json
 {
-  "Jenny": { "role": "admin", "codeHash": "scrypt$…" },
+  "Admin": { "role": "admin", "codeHash": "scrypt$…" },
+  "Jenny": { "role": "rep", "rep": "Jenny", "codeHash": "scrypt$…" },
   "Ada": { "role": "rep", "rep": "Ada Example", "codeHash": "scrypt$…" }
 }
 ```

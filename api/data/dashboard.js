@@ -1,6 +1,6 @@
 import { commissionView } from "../../src/approved-commissions.js";
 import { COMPANIES, companyLabel } from "../../src/reps.js";
-import { buildDashboard, isJennyRepQuery } from "../../src/view.js";
+import { buildDashboard } from "../../src/view.js";
 import { queryOf, vercel } from "../lib/http.js";
 import { readSession } from "../lib/session.js";
 import { readCommission, readSnapshot } from "../lib/store.js";
@@ -41,7 +41,7 @@ export async function handle(req) {
   const commissionStore = await loadCommission();
   const query = queryOf(req);
   if (!snapshot) {
-    if (session.role === "rep" || (session.role === "admin" && isJennyRepQuery(query.rep))) {
+    if (session.role === "rep") {
       return buildDashboard(emptySnapshot(), session, query, commissionStore);
     }
     return {
@@ -51,8 +51,6 @@ export async function handle(req) {
         role: session.role,
         viewer: session.name,
         companies: ["SGC", ...COMPANIES].map((id) => ({ id, label: companyLabel(id) })),
-        demoRep: session.role === "admin" ? { query: "jenny", label: "Jenny (rep view)" } : null,
-        viewingDemo: false,
         commission: commissionView(commissionStore, null, { all: session.role === "admin" }),
       },
     };

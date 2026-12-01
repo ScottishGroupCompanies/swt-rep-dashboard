@@ -1,7 +1,7 @@
 {
-  "admin": { "name": "Jenny", "code": "change-me" },
+  "admin": { "name": "Admin", "code": "change-me" },
   "reps": [
     { "name": "Ada", "rep": "Ada Example", "code": "change-me" },
-    { "name": "Jenny (rep view)", "rep": "Jenny", "code": "change-me" }
+    { "name": "Jenny", "rep": "Jenny", "code": "change-me" }
   ]
 }
