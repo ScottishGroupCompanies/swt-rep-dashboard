@@ -27,9 +27,9 @@ let entries;
 if (fromReps) {
   const path = flag("--from-reps");
   const code = process.env.LOGINS_CODE;
-  const admin = flag("--admin") || "Jenny";
+  const admin = flag("--admin") || "Admin";
   if (!path || !code) {
-    console.error("Usage: LOGINS_CODE=... node scripts/hash-logins.mjs --from-reps reps.json [--admin Jenny]");
+    console.error("Usage: LOGINS_CODE=... node scripts/hash-logins.mjs --from-reps reps.json [--admin Admin]");
     process.exit(1);
   }
   if (isExcludedRep(admin)) {

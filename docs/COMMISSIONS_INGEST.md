@@ -2,7 +2,7 @@
 
 Approved commission rows are uploaded by the owner's assistant. This server does not read Zoho or Google Sheets. The assistant reads those sheets itself and `POST`s the payload below.
 
-Only rows with **Admin Approved** checked are stored. Everything else is counted as `skipped_unapproved` and discarded. The dashboard shows the stored rows to the matching rep after sign-in.
+Every data row is stored. Rows whose Admin Approved cell is `TRUE` are the approved commissions. Every other row is kept as pending: it is listed on the Commissions page and is not included in the approved, paid, or unpaid totals. A rep sees only their own rows. The admin login sees every rep.
 
 ## Endpoint
 
@@ -18,7 +18,7 @@ Content-Type: application/json
 The body limit is about 4 MB. A `400` response stores nothing, so the previous snapshot stays in place. `200` updates only the reps named in the payload:
 
 ```json
-{ "ok": true, "replaced_at": "2026-12-01T00:00:00.000Z", "counts": { "reps": 1, "sheets": 2, "approved": 1, "skipped_unapproved": 1, "stored_reps": 4 } }
+{ "ok": true, "replaced_at": "2026-12-01T00:00:00.000Z", "counts": { "reps": 1, "sheets": 2, "approved": 1, "pending": 1, "stored_reps": 4 } }
 ```
 
 Upload one rep at a time, and include every year tab that should remain for that rep. Reps omitted from the payload stay as they are. Sending the same rep again replaces all of that rep's approved rows. A valid sheet whose rows are all unapproved clears that rep. `stored_reps` is how many reps have approved rows after the upload.
@@ -81,7 +81,7 @@ Zoho checkbox cells arrive as the strings `TRUE` and `FALSE`. Boolean `true` / `
 }
 ```
 
-The sample amounts above are fake. In that example the server stores two rows (`J-100` and `J-200`) and discards `Dropped Sample`.
+The sample amounts above are fake. In that example the server stores `J-100` and `J-200` as approved and stores `Dropped Sample` as pending. Pending rows stay off the approved totals. Send the unapproved rows again whenever you upload that rep; a new upload replaces all of that rep's rows.
 
 Stored fields are job number, client, date sold, job total, total commission, 1st and 2nd commission, both paid flags, validated, and notes, plus rep, company, year, and tab. Zoho number, location, over/under, and validator note are not stored.
 
@@ -89,7 +89,7 @@ Date Sold may be `M/D/YYYY` or `YYYY-MM-DD`. Amounts may be numbers or text such
 
 ## Normalized payload
 
-Send this instead of sheet tabs when the assistant has already named the fields. Do not send `reps` and `rows` in the same body. `admin_approved` must be true or the row is discarded.
+Send this instead of sheet tabs when the assistant has already named the fields. Do not send `reps` and `rows` in the same body. `admin_approved` false stores the row as pending.
 
 ```json
 {
@@ -119,10 +119,13 @@ Send this instead of sheet tabs when the assistant has already named the fields.
 
 ## What the dashboard shows
 
-A rep login sees only the rows stored for that rep, split into Scottish Window Tinting and Scottish Stained Glass. The admin Commissions tab lists every rep. Opening one rep, including **Jenny (rep view)**, shows only that rep.
+A rep login sees only the rows stored for that rep. Approved rows are split into Scottish Window Tinting and Scottish Stained Glass. Pending rows are one card at the bottom of the Commissions page. The admin Commissions tab lists every rep the same way. Sign in as **Admin** for that tab. **Jenny** is a rep login.
 
-- **Approved commission** is the sum of Total Comm.
+- **Approved commission** is the sum of Total Comm on rows whose Admin Approved cell is `TRUE`.
 - **Paid** is the 1st Commission where the first Comm Paid box is checked, plus the 2nd Commission where the second Comm Paid box is checked.
 - **Unpaid** is the 1st and 2nd amounts whose Comm Paid box is not checked.
+- **Pending admin approval** sums Total Comm for every other stored row. That sum is not part of the approved, paid, or unpaid figures.
 
-An empty approved list shows an empty state. Rows are served only after sign-in.
+Jenny's sales page uses every stored job total on her sheet, approved and pending, with the date sold and job number. Other reps' sales still come from the sales upload.
+
+An empty approved list shows an empty state. Rows are served only after sign-in. Re-upload a rep's sheet, including rows that are not approved, after this change. Older uploads kept only the approved rows, so pending rows and Jenny's unapproved job totals appear only after a new upload.

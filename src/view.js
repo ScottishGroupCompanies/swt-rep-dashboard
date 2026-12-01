@@ -1,23 +1,37 @@
-import { commissionView, isJennyName, JENNY_REP, repHasCommission } from "./approved-commissions.js";
+import { commissionView, isJennyName, jennySalesJobs, JENNY_REP, repHasCommission, sameRep } from "./approved-commissions.js";
 import { change } from "./compare.js";
 import { compareReps } from "./rep-compare.js";
 import { COMPANIES, companyLabel, firstName, isExcludedRep, repKey } from "./reps.js";
 import { allJobs, dollars, monthLabel, sumCents } from "./sales.js";
 import { buildSgcReport } from "./sgc.js";
 
-export const JENNY_REP_QUERY = "jenny";
-
-export function isJennyRepQuery(value) {
-  const text = String(value ?? "").trim().toLowerCase();
-  return text === JENNY_REP_QUERY || text === repKey(JENNY_REP);
-}
-
-function demoRepField(session) {
-  if (session.role !== "admin") return null;
-  return { query: JENNY_REP_QUERY, label: "Jenny (rep view)" };
-}
-
 const ADMIN_COMPANIES = ["SGC", ...COMPANIES];
+
+function withJennySales(snapshot, commissionStore) {
+  const jobs = jennySalesJobs(commissionStore);
+  if (!snapshot || !jobs.length) return snapshot;
+  const next = {
+    ...snapshot,
+    swt: { ...(snapshot.swt || {}), jobs: [...(snapshot.swt?.jobs || [])] },
+    ssg: { ...(snapshot.ssg || {}), jobs: [...(snapshot.ssg?.jobs || [])] },
+    shi: snapshot.shi,
+    reps: { ...(snapshot.reps || {}), reps: [...(snapshot.reps?.reps || [])] },
+  };
+  for (const company of ["swt", "ssg"]) {
+    next[company].jobs = next[company].jobs.filter((job) => !sameRep(job.rep, JENNY_REP));
+  }
+  for (const job of jobs) {
+    const key = job.company.toLowerCase();
+    if (!next[key]) next[key] = { generated_at: null, jobs: [] };
+    next[key].jobs = [...next[key].jobs, job];
+  }
+  const reps = next.reps.reps.filter((row) => !sameRep(row.rep, JENNY_REP));
+  for (const company of [...new Set(jobs.map((job) => job.company))]) {
+    reps.push({ company, rep: JENNY_REP, active: true });
+  }
+  next.reps = { ...next.reps, reps };
+  return next;
+}
 
 function companyOption(id) {
   return { id, label: companyLabel(id) };
@@ -234,6 +248,7 @@ function comparisonFromQuery(query, jobs, roster) {
 }
 
 export function buildDashboard(snapshot, session, query, commissionStore = null) {
+  snapshot = withJennySales(snapshot, commissionStore);
   if (query.compare && session.role !== "admin") {
     return { status: 403, body: { error: "Rep comparisons are admin only." } };
   }
@@ -241,22 +256,16 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
     return { status: 403, body: { error: "This login has no personal dashboard." } };
   }
 
-  const jennyView = session.role === "admin" && isJennyRepQuery(query.rep);
   let viewingFull = null;
   if (session.role === "admin" && query.rep) {
-    if (jennyView) viewingFull = JENNY_REP;
-    else {
-      viewingFull = fullNameForKey(snapshot, String(query.rep));
-      if (!viewingFull) return { status: 404, body: { error: "Unknown rep." } };
-    }
+    viewingFull = fullNameForKey(snapshot, String(query.rep));
+    if (!viewingFull) return { status: 404, body: { error: "Unknown rep." } };
   }
 
   let allowed = session.role === "admin" ? ADMIN_COMPANIES : companiesForRep(snapshot, session.rep);
-  if (
-    session.role !== "admin" &&
-    !allowed.length &&
-    (isJennyName(session.rep) || repHasCommission(commissionStore, session.rep))
-  ) {
+  if (session.role !== "admin" && !allowed.length && isJennyName(session.rep)) {
+    allowed = ["SWT", "SSG"];
+  } else if (session.role !== "admin" && !allowed.length && repHasCommission(commissionStore, session.rep)) {
     allowed = [...COMPANIES];
   }
   const commissionRep = viewingFull || (session.role === "rep" ? session.rep : null);
@@ -268,8 +277,6 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
         role: session.role,
         viewer: session.name,
         companies: [],
-        demoRep: demoRepField(session),
-        viewingDemo: false,
         commission: commissionView(commissionStore, commissionRep, {
           all: session.role === "admin" && !commissionRep,
         }),
@@ -277,8 +284,7 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
       },
     };
   }
-  let requested = String(query.company || (jennyView ? "SWT" : allowed[0] || "SWT")).toUpperCase();
-  if (jennyView && requested === "SGC") requested = "SWT";
+  const requested = String(query.company || allowed[0] || "SWT").toUpperCase();
   if (requested === "SGC" && session.role !== "admin") {
     return { status: 403, body: { error: "The combined view is admin only." } };
   }
@@ -306,8 +312,6 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
         years: ["2026", "2025"],
         generatedAt: generated || snapshot.updated_at || null,
         summary: buildSgcReport(jobs),
-        demoRep: demoRepField(session),
-        viewingDemo: false,
         commission: commissionView(commissionStore, null, { all: true }),
       },
     };
@@ -321,7 +325,7 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
   if (session.role === "admin") {
     if (viewingFull) {
       viewing = firstName(viewingFull);
-      viewingKey = jennyView ? JENNY_REP_QUERY : repKey(viewingFull);
+      viewingKey = repKey(viewingFull);
       scope = scope.filter((job) => job.rep === viewingFull);
     }
   } else {
@@ -354,9 +358,7 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
       role: session.role,
       viewer: session.name,
       viewing,
-      viewingDemo: jennyView,
       repKey: viewingKey,
-      demoRep: demoRepField(session),
       generatedAt: generatedAt || snapshot.updated_at || null,
       kpis: {
         sales: current.sales,

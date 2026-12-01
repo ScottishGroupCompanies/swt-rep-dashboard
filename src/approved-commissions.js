@@ -1,6 +1,7 @@
 /**
- * Approved commission rows from a rep's SWT / SSG sheet.
- * Unapproved rows are dropped here and are not stored.
+ * Commission rows from a rep's SWT / SSG sheet.
+ * Every data row is stored. Approved rows feed the commission totals.
+ * Unapproved rows stay available for the pending list and, for Jenny, for sales.
  * Amounts are integer cents.
  */
 import { canonicalDate } from "./months.js";
@@ -23,6 +24,7 @@ const HEADER_FIELDS = [
   ["second_commission", ["2nd commission", "2nd comm", "second commission"]],
   ["validated", ["validated"]],
   ["notes", ["notes", "note"]],
+  ["loc", ["loc", "location"]],
   ["admin_approved", ["admin approved"]],
 ];
 
@@ -219,7 +221,8 @@ function pushRow(bucket, rep, row) {
   const entry = bucket.byRep.get(key) || { rep, rows: [] };
   entry.rows.push(row);
   bucket.byRep.set(key, entry);
-  bucket.approved += 1;
+  if (row.admin_approved) bucket.approved += 1;
+  else bucket.pending += 1;
 }
 
 function sheetRow(raw, located, company, year, tab) {
@@ -230,6 +233,7 @@ function sheetRow(raw, located, company, year, tab) {
     tab,
     job_no: clip(cell(raw, index.job_no), 80),
     client: clip(cell(raw, index.client), 200),
+    loc: clip(cell(raw, index.loc), 80),
     date_sold: dateSold(cell(raw, index.date_sold)),
     job_total: moneyCents(cell(raw, index.job_total)),
     total_comm: moneyCents(cell(raw, index.total_comm)),
@@ -239,6 +243,7 @@ function sheetRow(raw, located, company, year, tab) {
     second_paid: checked(cell(raw, paid.secondPaid)),
     validated: checked(cell(raw, index.validated)),
     notes: clip(cell(raw, index.notes), 1000),
+    admin_approved: checked(cell(raw, index.admin_approved)),
   };
 }
 
@@ -272,7 +277,7 @@ function readSheets(rep, sheets, where, bucket, errors) {
     const tab = clip(sheet.tab, 40) || (year ? `${company} ${year}` : company);
     bucket.sheets += 1;
     sheet.rows.forEach((raw, rowIndex) => {
-      if (bucket.approved + bucket.skipped >= MAX_ROWS) {
+      if (bucket.approved + bucket.pending >= MAX_ROWS) {
         if (!bucket.capped) {
           errors.push("Too many commission rows.");
           bucket.capped = true;
@@ -282,10 +287,6 @@ function readSheets(rep, sheets, where, bucket, errors) {
       if (blankRow(raw)) return;
       if (!Array.isArray(raw)) {
         errors.push(`${label}.rows[${rowIndex}] must be an array.`);
-        return;
-      }
-      if (!checked(cell(raw, located.index.admin_approved))) {
-        bucket.skipped += 1;
         return;
       }
       pushRow(bucket, rep, sheetRow(raw, located, company, year, tab));
@@ -302,6 +303,7 @@ function normalizedRow(raw, company) {
     tab,
     job_no: clip(raw.job_no ?? raw.jobNo, 80),
     client: clip(raw.client, 200),
+    loc: clip(raw.loc ?? raw.location, 80),
     date_sold: dateSold(raw.date_sold ?? raw.dateSold),
     job_total: moneyCents(raw.job_total ?? raw.jobTotal),
     total_comm: moneyCents(raw.total_comm ?? raw.totalComm),
@@ -311,12 +313,13 @@ function normalizedRow(raw, company) {
     second_paid: checked(raw.second_paid ?? raw.secondPaid),
     validated: checked(raw.validated),
     notes: clip(raw.notes, 1000),
+    admin_approved: checked(raw.admin_approved ?? raw.adminApproved),
   };
 }
 
 function readNormalized(rows, bucket, errors) {
   rows.forEach((raw, index) => {
-    if (bucket.approved + bucket.skipped >= MAX_ROWS) {
+    if (bucket.approved + bucket.pending >= MAX_ROWS) {
       if (!bucket.capped) {
         errors.push("Too many commission rows.");
         bucket.capped = true;
@@ -344,17 +347,13 @@ function readNormalized(rows, bucket, errors) {
       return;
     }
     touchRep(bucket, resolved);
-    if (!checked(raw.admin_approved ?? raw.adminApproved)) {
-      bucket.skipped += 1;
-      return;
-    }
     pushRow(bucket, resolved, normalizedRow(raw, company));
   });
 }
 
 function finish(body, bucket, errors) {
   if (bucket.byRep.size > MAX_REPS) errors.push("Too many reps.");
-  if (bucket.approved + bucket.skipped > MAX_ROWS) errors.push("Too many commission rows.");
+  if (bucket.approved + bucket.pending > MAX_ROWS) errors.push("Too many commission rows.");
   if (errors.length) return { ok: false, errors: errors.slice(0, 12) };
   const reps = [...bucket.byRep.values()]
     .map((entry) => ({ rep: entry.rep, rows: entry.rows }))
@@ -371,7 +370,7 @@ function finish(body, bucket, errors) {
       reps: reps.length,
       sheets: bucket.sheets,
       approved: bucket.approved,
-      skipped_unapproved: bucket.skipped,
+      pending: bucket.pending,
     },
   };
 }
@@ -389,7 +388,7 @@ export function prepareCommissionSnapshot(body, options = {}) {
   if (!hasReps && !hasRows) {
     return { ok: false, errors: ["Send reps (sheet tabs) or rows (normalized commissions)."] };
   }
-  const bucket = { byRep: new Map(), approved: 0, skipped: 0, sheets: 0, knownReps: options.knownReps || [] };
+  const bucket = { byRep: new Map(), approved: 0, pending: 0, sheets: 0, knownReps: options.knownReps || [] };
   if (hasRows) {
     if (!Array.isArray(body.rows)) return { ok: false, errors: ["rows must be an array."] };
     readNormalized(body.rows, bucket, errors);
@@ -471,15 +470,19 @@ function sortRows(rows) {
   });
 }
 
-function keptRow(row) {
-  return row && row.admin_approved !== false && (row.company === "SWT" || row.company === "SSG");
+function usableRow(row) {
+  return row && (row.company === "SWT" || row.company === "SSG");
+}
+
+function isApproved(row) {
+  return row.admin_approved !== false;
 }
 
 export function rowsForRep(store, repName) {
   if (!store || store.unavailable || !Array.isArray(store.reps) || !repName) return [];
   const match = store.reps.find((entry) => sameRep(entry?.rep, repName));
   if (!match || !Array.isArray(match.rows)) return [];
-  return sortRows(match.rows.filter(keptRow));
+  return sortRows(match.rows.filter(usableRow).map((row) => ({ ...row, rep: match.rep })));
 }
 
 function rowsForAll(store) {
@@ -488,11 +491,37 @@ function rowsForAll(store) {
   for (const entry of store.reps) {
     if (!entry?.rep || !Array.isArray(entry.rows)) continue;
     for (const row of entry.rows) {
-      if (!keptRow(row)) continue;
+      if (!usableRow(row)) continue;
       rows.push({ ...row, rep: entry.rep });
     }
   }
   return rows;
+}
+
+export function jennySalesJobs(store) {
+  return rowsForRep(store, JENNY_REP).map((row, index) => {
+    const year = row.year || String(row.date_sold || "").slice(0, 4);
+    const month = /^\d{4}-\d{2}/.test(row.date_sold || "") ? row.date_sold.slice(0, 7) : null;
+    const loc = row.loc || "";
+    const state = /^([A-Za-z]{2})\b/.exec(loc);
+    return {
+      company: row.company,
+      rep: JENNY_REP,
+      date_sold: row.date_sold || null,
+      month,
+      quote_no: row.job_no || null,
+      job_name: row.client || row.job_no || "Untitled job",
+      state: state ? state[1].toUpperCase() : loc || null,
+      location: loc || null,
+      job_type: null,
+      amount: (Number(row.job_total) || 0) / 100,
+      is_change_order: false,
+      status: "",
+      tab: year || String(row.tab || ""),
+      year: year || null,
+      row: index + 1,
+    };
+  });
 }
 
 export function repHasCommission(store, repName) {
@@ -523,29 +552,53 @@ function companyBlock(rows, company, grouped) {
   return block;
 }
 
+function pendingView(rows, grouped) {
+  const sorted = sortRows(rows);
+  return {
+    count: sorted.length,
+    totalComm: dollars(sumCents(sorted, "total_comm")),
+    jobTotal: dollars(sumCents(sorted, "job_total")),
+    rows: sorted.map((row) => ({
+      ...(grouped ? { name: firstName(row.rep) || "" } : {}),
+      company: row.company,
+      year: row.year || "",
+      jobNo: row.job_no || "",
+      client: row.client || "",
+      date: row.date_sold || "",
+      jobTotal: dollars(row.job_total),
+      totalComm: dollars(row.total_comm),
+      validated: Boolean(row.validated),
+    })),
+  };
+}
+
 export function commissionView(store, repName, options = {}) {
   const all = Boolean(options.all) && !repName;
   if (!repName && !all) return { status: "pick_rep" };
   if (store?.unavailable) return { status: "unavailable" };
   const rows = all ? rowsForAll(store) : rowsForRep(store, repName);
+  const approved = rows.filter(isApproved);
+  const pending = rows.filter((row) => !isApproved(row));
   return {
     status: "ready",
     scope: all ? "all" : "rep",
     updatedAt: store?.updated_at || null,
-    totals: totals(rows),
-    swt: companyBlock(rows, "SWT", all),
-    ssg: companyBlock(rows, "SSG", all),
+    totals: totals(approved),
+    swt: companyBlock(approved, "SWT", all),
+    ssg: companyBlock(approved, "SSG", all),
+    pending: pendingView(pending, all),
   };
 }
 
 function cleanStoredRow(row) {
-  if (!keptRow(row)) return null;
+  if (!usableRow(row)) return null;
   return {
     company: row.company,
     year: clip(row.year, 4),
     tab: clip(row.tab, 40),
     job_no: clip(row.job_no, 80),
     client: clip(row.client, 200),
+    loc: clip(row.loc, 80),
     date_sold: clip(row.date_sold, 40),
     job_total: Number(row.job_total) || 0,
     total_comm: Number(row.total_comm) || 0,
@@ -555,6 +608,7 @@ function cleanStoredRow(row) {
     second_paid: Boolean(row.second_paid),
     validated: Boolean(row.validated),
     notes: clip(row.notes, 1000),
+    admin_approved: row.admin_approved !== false,
   };
 }
 

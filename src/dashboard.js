@@ -288,8 +288,8 @@ function compareHtml(months) {
   return `<section class="card" id="compare"><h2>Compare</h2>
     <p class="caption">Change is the later Month Sold period minus the earlier one. Increases are green and decreases are red.</p>
     <div class="compare-toolbar">
-      <button type="button" data-preset="month">This month vs last</button>
-      <button type="button" data-preset="quarter">This quarter vs last</button>
+      <button type="button" data-preset="month" aria-pressed="false">This month vs last</button>
+      <button type="button" data-preset="quarter" aria-pressed="false">This quarter vs last</button>
     </div>
     <div class="compare-ranges">
       <div class="period a"><strong>Period A</strong>
@@ -315,14 +315,10 @@ function render(data) {
       ? data.companyLabel || "Sales"
       : `${data.viewer} · ${data.companyLabel || "Sales"}`;
   document.getElementById("pageSub").textContent = onCommissions
-    ? data.viewingDemo
-      ? "Rep view · admin-approved commissions · SWT and SSG are listed separately"
-      : data.commission?.scope === "all"
-        ? "Admin-approved commissions for every rep · SWT and SSG are listed separately"
-        : "Admin-approved commissions · SWT and SSG are listed separately"
-    : data.viewingDemo
-      ? "Rep view · sheet year is Month Sold · pre-fee totals"
-      : data.sgc
+    ? data.commission?.scope === "all"
+      ? "Admin-approved commissions for every rep · SWT and SSG are listed separately"
+      : "Admin-approved commissions · SWT and SSG are listed separately"
+    : data.sgc
         ? "All companies · 2025 and 2026 sheet tabs"
         : data.empty
           ? "No sales file has been uploaded yet."
@@ -342,23 +338,19 @@ function render(data) {
   sectionSwitch.innerHTML = data.commission?.status === "ready"
     ? `<button type="button" data-section="sales" class="${onCommissions ? "" : "active"}" aria-pressed="${!onCommissions}">Sales</button><button type="button" data-section="commissions" class="${onCommissions ? "active" : ""}" aria-pressed="${onCommissions}">Commissions</button>`
     : "";
-  const jenny = document.getElementById("jennyRep");
-  jenny.hidden = !(data.demoRep && !data.viewingDemo);
-  if (data.demoRep) jenny.textContent = data.demoRep.label;
-
   if (onCommissions) {
     document.getElementById("dash").innerHTML = commissionPage(data);
     return;
   }
 
   if (data.sgc) {
-    document.getElementById("dash").innerHTML = `${sgcHtml(data.summary || {})}${commissionTeaser(data)}`;
+    document.getElementById("dash").innerHTML = sgcHtml(data.summary || {});
     drawSgcCharts(data.summary || {});
     return;
   }
 
   if (data.empty) {
-    document.getElementById("dash").innerHTML = `<section class="card"><h2>Waiting for sales data</h2><p>${esc(data.message || "No sales file has been uploaded yet.")}</p></section>${commissionTeaser(data)}`;
+    document.getElementById("dash").innerHTML = `<section class="card"><h2>Waiting for sales data</h2><p>${esc(data.message || "No sales file has been uploaded yet.")}</p></section>`;
     return;
   }
 
@@ -388,8 +380,7 @@ function render(data) {
     ${data.leaderboard ? leaderboardHtml(data.leaderboard, data.years) : ""}
     <section class="card"><h2>Recent jobs</h2><p class="caption">Latest dates on this sheet year.</p>
       <div class="scroll"><table class="jobs"><thead><tr><th>Date sold</th><th>Month sold</th><th>Job</th><th>${data.role === "admin" ? "Rep" : ""}</th><th>State</th><th>Type</th><th>Amount</th></tr></thead><tbody>${jobRows(data.recent || [])}</tbody></table></div>
-    </section>
-    ${commissionTeaser(data)}`;
+    </section>`;
 
   const latest = monthKeys[monthKeys.length - 1];
   const previous = monthKeys[monthKeys.length - 2];
@@ -470,6 +461,36 @@ function commissionCompany(title, block, scope) {
   </section>`;
 }
 
+function pendingCard(commission) {
+  const pending = commission.pending || { count: 0, totalComm: 0, jobTotal: 0, rows: [] };
+  const showRep = commission.scope === "all";
+  const count = pending.count || 0;
+  const caption = count
+    ? `${count} row${count === 1 ? "" : "s"} · ${money.format(pending.totalComm || 0)} total comm · ${money.format(pending.jobTotal || 0)} job total · not included in the approved totals`
+    : "No rows are waiting for admin approval.";
+  const table = count
+    ? `<div class="scroll"><table class="jobs"><thead><tr>
+        ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th><th>Validated</th>
+      </tr></thead><tbody>${(pending.rows || [])
+        .map(
+          (row) => `<tr>
+            ${showRep ? `<td>${esc(row.name || "")}</td>` : ""}
+            <td>${esc(row.company || "")}</td>
+            <td>${esc(row.jobNo || "—")}</td>
+            <td>${esc(row.client || "—")}</td>
+            <td>${esc(row.date || "—")}</td>
+            <td class="money">${money.format(row.jobTotal || 0)}</td>
+            <td class="money">${money.format(row.totalComm || 0)}</td>
+            <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>
+          </tr>`,
+        )
+        .join("")}</tbody></table></div>`
+    : `<p class="notice">${caption}</p>`;
+  return `<section class="card" id="pendingApproval"><h2>Pending admin approval</h2>
+    ${count ? `<p class="caption">${caption}</p>${table}` : table}
+  </section>`;
+}
+
 function commissionPage(data) {
   const commission = data.commission || {};
   const count = commission.totals?.count || 0;
@@ -478,24 +499,7 @@ function commissionPage(data) {
     ${count ? "" : `<section class="card"><h2>Commissions</h2><p class="notice">No admin-approved commissions yet.</p></section>`}
     ${commissionCompany("Scottish Window Tinting", commission.swt, scope)}
     ${commissionCompany("Scottish Stained Glass", commission.ssg, scope)}
-    <section class="card"><p class="caption">Only rows with Admin Approved checked are shown. ${scope === "all" ? "Every rep is listed. A rep login sees only their own rows." : "These are your rows."} Paid and unpaid follow the 1st and 2nd Comm Paid boxes. Approved commission is Total Comm.</p></section>`;
-}
-
-function commissionTeaser(data) {
-  const commission = data.commission;
-  if (!commission || commission.status === "pick_rep") {
-    return `<section class="card"><h2>Commissions</h2><p class="caption">Each rep sees only their admin-approved rows. The admin Commissions tab lists every rep.</p></section>`;
-  }
-  if (commission.status === "unavailable") {
-    return `<section class="card"><h2>Commissions</h2><p class="notice">Approved commissions could not be loaded.</p></section>`;
-  }
-  if (commission.status !== "ready") return "";
-  const totals = commission.totals || { approved: 0, paid: 0, unpaid: 0, count: 0 };
-  const who = commission.scope === "all" ? "All reps" : "Your rows";
-  if (!totals.count) {
-    return `<section class="card"><h2>Commissions</h2><p class="notice">No admin-approved commissions yet.</p><button type="button" data-section="commissions">Open commissions</button></section>`;
-  }
-  return `<section class="card"><h2>Commissions</h2><p class="caption">${who} · ${totals.count} admin-approved row${totals.count === 1 ? "" : "s"} · ${money.format(totals.approved || 0)} approved · ${money.format(totals.paid || 0)} paid · ${money.format(totals.unpaid || 0)} unpaid</p><button type="button" data-section="commissions">Open commissions</button></section>`;
+    ${pendingCard(commission)}`;
 }
 
 function drawCharts(data) {
@@ -712,6 +716,11 @@ function applyPreset(kind) {
   const keys = [...new Set((current?.jobs || []).map((job) => canonicalMonth(job.month, job.year)).filter(Boolean))].sort();
   const preset = presets(keys)[kind];
   if (!preset) return;
+  for (const button of document.querySelectorAll("[data-preset]")) {
+    const on = button.dataset.preset === kind;
+    button.classList.toggle("active", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
   document.getElementById("fromA").value = preset.a.start;
   document.getElementById("toA").value = preset.a.end;
   document.getElementById("fromB").value = preset.b.start;
@@ -759,14 +768,6 @@ document.body.addEventListener("click", (event) => {
   if (section && current) {
     view.section = section.dataset.section === "commissions" ? "commissions" : "sales";
     render(current);
-    return;
-  }
-  const demo = event.target.closest("[data-demo-rep]");
-  if (demo && current?.role === "admin") {
-    view.rep = demo.dataset.demoRep || "jenny";
-    view.section = "commissions";
-    if (!view.company || view.company === "SGC") view.company = "SWT";
-    load();
     return;
   }
   const company = event.target.closest("[data-company]");

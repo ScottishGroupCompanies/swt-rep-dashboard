@@ -65,11 +65,36 @@
     .sub { color: var(--muted); margin: 6px 0 0; font-size: .95rem; }
     .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .switch { display: flex; flex-wrap: wrap; gap: 8px; }
-    .switch button, .filters button, .back-link {
-      border: 1px solid var(--line); background: #fff; color: var(--navy); border-radius: 999px;
-      padding: 8px 12px; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer;
+    .switch button, .filters button, .back-link, .compare-toolbar button, .card button:not(.name-button), table.jobs button {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--navy);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font: inherit;
+      font-size: .82rem;
+      font-weight: 600;
+      line-height: 1.2;
+      cursor: pointer;
     }
-    .switch button.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .switch button:hover, .filters button:hover, .back-link:hover, .compare-toolbar button:hover, .card button:not(.name-button):hover, table.jobs button:hover {
+      border-color: var(--navy);
+      background: #e8eef6;
+    }
+    .switch button:focus-visible, .filters button:focus-visible, .back-link:focus-visible, .compare-toolbar button:focus-visible, .card button:not(.name-button):focus-visible, table.jobs button:focus-visible, .gate button:focus-visible {
+      outline: 2px solid var(--navy);
+      outline-offset: 2px;
+    }
+    .switch button.active, .compare-toolbar button.active, .switch button[aria-pressed="true"], .compare-toolbar button[aria-pressed="true"] {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+    .switch button.active:hover, .compare-toolbar button.active:hover {
+      background: #243656;
+      color: #fff;
+    }
     .filters select { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; background: #fff; }
     .filters label { font-size: .78rem; color: var(--muted); font-weight: 600; display: flex; gap: 8px; align-items: center; }
     .back-link { margin: 0 0 12px; }
@@ -171,7 +196,6 @@
         <div class="switch" id="sectionSwitch" role="group" aria-label="Section"></div>
         <div class="switch" id="companySwitch" role="group" aria-label="Company"></div>
         <label>Sheet year <select id="yearSelect"></select></label>
-        <button type="button" id="jennyRep" data-demo-rep="jenny" hidden>Jenny (rep view)</button>
         <button type="button" id="signOut">Sign out</button>
       </div>
     </header>

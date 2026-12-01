@@ -4,6 +4,7 @@ import {
   canonicalRepName,
   checked,
   commissionView,
+  jennySalesJobs,
   mergeCommissionSnapshots,
   prepareCommissionSnapshot,
 } from "../src/approved-commissions.js";
@@ -113,10 +114,11 @@ test("approved rows are kept and matched by header name, not column letter", () 
 
   assert.equal(prepared.ok, true, prepared.errors?.join(" "));
   assert.equal(prepared.counts.approved, 2);
-  assert.equal(prepared.counts.skipped_unapproved, 1);
+  assert.equal(prepared.counts.pending, 1);
   assert.equal(prepared.counts.sheets, 2);
   const stored = JSON.stringify(prepared.snapshot);
-  assert.equal(stored.includes("Hidden Sample"), false);
+  assert.equal(stored.includes("Hidden Sample"), true);
+  assert.equal(prepared.snapshot.reps[0].rows.find((item) => item.job_no === "J-999").admin_approved, false);
   assert.equal(stored.includes("NOT-A-FIELD"), false);
   assert.equal(stored.includes("validator-off"), false);
   assert.equal(stored.includes("Z-HIDE"), false);
@@ -144,6 +146,11 @@ test("approved rows are kept and matched by header name, not column letter", () 
   assert.equal(view.totals.unpaid, 18);
   assert.equal(view.swt.rows.length, 1);
   assert.equal(view.ssg.rows.length, 1);
+  assert.equal(view.pending.count, 1);
+  assert.equal(view.pending.totalComm, 999);
+  assert.equal(view.pending.rows[0].client, "Hidden Sample");
+  assert.equal(view.pending.rows[0].jobNo, "J-999");
+  assert.equal(view.swt.rows.some((row) => row.client === "Hidden Sample"), false);
 });
 
 test("reordered headers still assign the two Comm Paid columns", () => {
@@ -221,9 +228,13 @@ test("uploading one rep replaces only that rep", () => {
     ],
   });
   const after = mergeCommissionSnapshots(both, cleared.snapshot);
-  assert.deepEqual(after.reps.map((entry) => entry.rep), ["Ben Sample"]);
-  assert.equal(JSON.stringify(after).includes("Hidden Sample"), false);
+  assert.deepEqual(after.reps.map((entry) => entry.rep), ["Ada Example", "Ben Sample"]);
+  assert.equal(JSON.stringify(after).includes("Hidden Sample"), true);
   assert.equal(JSON.stringify(after).includes("Pinetree Sample"), false);
+  const adaAfter = commissionView(after, "Ada Example");
+  assert.equal(adaAfter.totals.approved, 0);
+  assert.equal(adaAfter.pending.totalComm, 9);
+  assert.equal(adaAfter.pending.rows[0].client, "Hidden Sample");
 
   const admin = commissionView(both, null, { all: true });
   assert.equal(admin.scope, "all");
@@ -233,4 +244,38 @@ test("uploading one rep replaces only that rep", () => {
   const adaOnly = commissionView(both, "Ada Example");
   assert.equal(adaOnly.swt.rows.some((row) => row.client === "Glass Sample Co"), false);
   assert.equal(adaOnly.swt.rows.some((row) => row.client === "Pinetree Sample"), true);
+});
+
+test("Jenny's sales use every job total and pending commission stays out of the approved total", () => {
+  const prepared = prepareCommissionSnapshot({
+    reps: [
+      {
+        rep: "Jenny",
+        sheets: [
+          sheet("swt", "SWT 2026", [
+            ["Approved Sample", "", "J-1", "", "", "", "CO", "3/2/2026", 100, 30, 20, "TRUE", "", 10, "FALSE", "", 0, "", "", "TRUE", "", "TRUE"],
+            ["Waiting Sample", "", "J-2", "", "", "", "CO", "4/4/2026", 40, 9, 9, "FALSE", "", 0, "FALSE", "", 0, "", "", "FALSE", "", "FALSE"],
+          ], 2026),
+          sheet("ssg", "SSG 2026", [
+            ["Glass Sample", "", "J-3", "", "", "", "CO", "5/1/2026", 25, 5, 5, "TRUE", "", 0, "FALSE", "", 0, "", "", "TRUE", "", "TRUE"],
+          ], 2026),
+        ],
+      },
+    ],
+  });
+  assert.equal(prepared.ok, true, prepared.errors?.join(" "));
+  const jobs = jennySalesJobs(prepared.snapshot);
+  assert.deepEqual(
+    jobs.map((job) => [job.company, job.quote_no, job.date_sold, job.amount, job.month, job.year]),
+    [
+      ["SSG", "J-3", "2026-05-01", 25, "2026-05", "2026"],
+      ["SWT", "J-2", "2026-04-04", 40, "2026-04", "2026"],
+      ["SWT", "J-1", "2026-03-02", 100, "2026-03", "2026"],
+    ],
+  );
+  const view = commissionView(prepared.snapshot, "Jenny");
+  assert.equal(view.totals.approved, 35);
+  assert.equal(view.pending.count, 1);
+  assert.equal(view.pending.totalComm, 9);
+  assert.equal(view.pending.rows[0].jobNo, "J-2");
 });
