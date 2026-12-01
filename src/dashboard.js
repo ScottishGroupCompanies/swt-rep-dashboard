@@ -537,7 +537,7 @@ function monthBody(commission, key, undated) {
   const pending = summary.pendingCount
     ? `<p class="muted-line">${key === "undated" ? "Pending with no date sold" : "Pending this month"}: ${money.format(summary.pending)} · ${summary.pendingCount} job${summary.pendingCount === 1 ? "" : "s"} · not in the total</p>`
     : "";
-  return `<div class="kpi-grid">
+  return `<div class="month-kpis">
       <article class="kpi accent"><div class="label">Approved commission</div><div class="value">${money.format(summary.approved)}</div><div class="hint">${summary.count} job${summary.count === 1 ? "" : "s"} in ${esc(summary.label)}</div></article>
       <article class="kpi"><div class="label">Scottish Window Tinting</div><div class="value">${money.format(summary.swt.approved)}</div><div class="hint">${summary.swt.count} job${summary.swt.count === 1 ? "" : "s"}</div></article>
       <article class="kpi"><div class="label">Scottish Stained Glass</div><div class="value">${money.format(summary.ssg.approved)}</div><div class="hint">${summary.ssg.count} job${summary.ssg.count === 1 ? "" : "s"}</div></article>
@@ -557,7 +557,7 @@ function commissionMonthCard(data) {
   const undated = approved.filter((row) => !/^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ""))).length;
   return `<section class="card" id="commissionMonthCard"><h2>Monthly commission</h2>
     <p class="caption">Approved commission by Date Sold, SWT and SSG together. Pending rows are not included.</p>
-    <label>Month <select id="commissionMonth" class="month-select">${options
+    <label class="month-field"><span>Month</span><select id="commissionMonth" class="month-select">${options
       .map((option) => `<option value="${esc(option.key)}"${option.key === selected ? " selected" : ""}>${esc(option.label)}</option>`)
       .join("")}</select></label>
     <div id="commissionMonthBody">${monthBody(commission, selected, undated)}</div>
