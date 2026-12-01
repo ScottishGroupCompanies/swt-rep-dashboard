@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+delete process.env.DASHBOARD_SWT_REPS;
 import test from "node:test";
 import { firstName, isExcludedRep, loginCandidates } from "../src/reps.js";
 import { allJobs, prepareSnapshot, tabTotals } from "../src/sales.js";
