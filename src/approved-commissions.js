@@ -7,7 +7,7 @@
 import { canonicalDate } from "./months.js";
 import { firstName } from "./reps.js";
 import { allJobs } from "./sales.js";
-import { repLabel } from "./swt-reps.js";
+import { hideKatie, repLabel } from "./swt-reps.js";
 
 export const JENNY_REP = "Jenny";
 
@@ -529,7 +529,7 @@ function publicRow(row) {
     year: row.year || "",
     tab: row.tab || "",
     jobNo: row.job_no || "",
-    client: row.client || "",
+    client: hideKatie(row.client || ""),
     date: row.date_sold || "",
     jobTotal: dollars(row.job_total),
     totalComm: dollars(row.total_comm),
@@ -538,7 +538,7 @@ function publicRow(row) {
     secondCommission: dollars(row.second_commission),
     secondPaid: Boolean(row.second_paid),
     validated: Boolean(row.validated),
-    notes: row.notes || "",
+    notes: hideKatie(row.notes || ""),
   };
 }
 
@@ -645,7 +645,7 @@ function pendingView(rows, grouped) {
       company: row.company,
       year: row.year || "",
       jobNo: row.job_no || "",
-      client: row.client || "",
+      client: hideKatie(row.client || ""),
       date: row.date_sold || "",
       jobTotal: dollars(row.job_total),
       totalComm: dollars(row.total_comm),

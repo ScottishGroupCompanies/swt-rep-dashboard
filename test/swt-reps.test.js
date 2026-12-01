@@ -30,7 +30,7 @@ function snapshot() {
   const jobs = [
     job("Dana Hojnacki", "SWT", 80),
     job("Mike Kinsey", "SWT", 50),
-    job("Katie Hidden", "SWT", 30),
+    { ...job("Katie Hidden", "SWT", 30), job_name: "Katie Levy" },
     job("HOO", "SWT", 10),
     job("Katie Hidden", "SSG", 20),
     job("Mike Kinsey", "SSG", 15),
@@ -67,8 +67,10 @@ test("SWT lists only allowlisted reps and keeps the sheet total", () => {
     assert.equal(house.house, true);
     const body = JSON.stringify(swt.body);
     assert.equal(body.includes("Katie Hidden"), false);
+    assert.equal(body.includes("Katie Levy"), false);
     assert.equal(body.includes("Mike Kinsey"), false);
     assert.equal(body.includes("Kinsey"), false);
+    assert.equal(body.includes("Levy"), false);
     assert.equal(swt.body.recent.every((row) => row.rep !== "Mike" && row.rep !== "Katie"), true);
 
     const mike = buildDashboard(snapshot(), admin, { company: "SWT", rep: repKey("Mike Kinsey") });

@@ -1,7 +1,7 @@
 import { change } from "./compare.js";
 import { canonicalMonth } from "./months.js";
 import { COMPANIES, companyLabel, firstName } from "./reps.js";
-import { isHouseSwtRep, isKatie, OTHER_HOUSE } from "./swt-reps.js";
+import { hideKatie, isHouseSwtRep, isKatie, OTHER_HOUSE } from "./swt-reps.js";
 import { dollars } from "./sales.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -64,7 +64,7 @@ function largest(jobs) {
   if (!jobs.length) return null;
   const winner = [...jobs].sort((a, b) => centsOf(b.amount) - centsOf(a.amount) || String(b.date_sold || b.date || "").localeCompare(String(a.date_sold || a.date || "")))[0];
   return {
-    name: winner.job_name || winner.name || "Untitled job",
+    name: hideKatie(winner.job_name || winner.name || "Untitled job"),
     company: winner.company,
     companyLabel: companyLabel(winner.company),
     rep: winner.company === "SWT" && isHouseSwtRep(winner.rep) ? OTHER_HOUSE : isKatie(winner.rep) ? "Katie" : firstName(winner.rep),
