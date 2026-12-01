@@ -1,4 +1,5 @@
 import { change, comparePeriods, orientPeriods, periodChange, presets, topStates, typeRows } from "./compare.js";
+import { currentMonthKey, monthCommission, monthOptions } from "./commission-months.js";
 import { canonicalMonth } from "./months.js";
 import { compareReps, periodLabel } from "./rep-compare.js";
 
@@ -491,11 +492,84 @@ function pendingCard(commission) {
   </section>`;
 }
 
+function approvedRows(commission) {
+  const rows = [];
+  for (const company of ["swt", "ssg"]) {
+    const block = commission?.[company];
+    if (!block) continue;
+    if (commission.scope === "all" && block.reps?.length) {
+      for (const group of block.reps) {
+        for (const row of group.rows || []) rows.push({ ...row, company: row.company || company.toUpperCase(), name: group.name });
+      }
+    } else {
+      for (const row of block.rows || []) rows.push({ ...row, company: row.company || company.toUpperCase() });
+    }
+  }
+  return rows;
+}
+
+function monthJobRows(summary, showRep) {
+  if (!summary.jobs.length) return `<p class="notice">No admin-approved jobs in ${esc(summary.label)}.</p>`;
+  return `<div class="scroll"><table class="jobs"><thead><tr>
+    ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Total comm</th>
+  </tr></thead><tbody>${summary.jobs
+    .map(
+      (row) => `<tr>
+        ${showRep ? `<td>${esc(row.name || "")}</td>` : ""}
+        <td>${esc(row.company || "")}</td>
+        <td>${esc(row.jobNo || "—")}</td>
+        <td>${esc(row.client || "—")}</td>
+        <td>${esc(row.date || "—")}</td>
+        <td class="money">${money.format(row.totalComm || 0)}</td>
+      </tr>`,
+    )
+    .join("")}</tbody></table></div>`;
+}
+
+function monthBody(commission, key, undated) {
+  const summary = monthCommission(approvedRows(commission), commission.pending?.rows || [], key);
+  const showRep = commission.scope === "all";
+  const note = key === "undated"
+    ? `<p class="muted-line">These approved jobs have a missing or unreadable Date Sold, so they are not included in a month.</p>`
+    : undated
+      ? `<p class="muted-line">${undated} approved job${undated === 1 ? "" : "s"} have no usable Date Sold and are listed under “No date sold”.</p>`
+      : "";
+  const pending = summary.pendingCount
+    ? `<p class="muted-line">${key === "undated" ? "Pending with no date sold" : "Pending this month"}: ${money.format(summary.pending)} · ${summary.pendingCount} job${summary.pendingCount === 1 ? "" : "s"} · not in the total</p>`
+    : "";
+  return `<div class="kpi-grid">
+      <article class="kpi accent"><div class="label">Approved commission</div><div class="value">${money.format(summary.approved)}</div><div class="hint">${summary.count} job${summary.count === 1 ? "" : "s"} in ${esc(summary.label)}</div></article>
+      <article class="kpi"><div class="label">Scottish Window Tinting</div><div class="value">${money.format(summary.swt.approved)}</div><div class="hint">${summary.swt.count} job${summary.swt.count === 1 ? "" : "s"}</div></article>
+      <article class="kpi"><div class="label">Scottish Stained Glass</div><div class="value">${money.format(summary.ssg.approved)}</div><div class="hint">${summary.ssg.count} job${summary.ssg.count === 1 ? "" : "s"}</div></article>
+    </div>
+    ${monthJobRows(summary, showRep)}
+    ${pending}
+    ${note}`;
+}
+
+function commissionMonthCard(data) {
+  const commission = data.commission || {};
+  const approved = approvedRows(commission);
+  const options = monthOptions(approved, new Date());
+  const current = currentMonthKey(new Date());
+  const selected = options.some((option) => option.key === view.commissionMonth) ? view.commissionMonth : current;
+  view.commissionMonth = selected;
+  const undated = approved.filter((row) => !/^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ""))).length;
+  return `<section class="card" id="commissionMonthCard"><h2>Monthly commission</h2>
+    <p class="caption">Approved commission by Date Sold, SWT and SSG together. Pending rows are not included.</p>
+    <label>Month <select id="commissionMonth" class="month-select">${options
+      .map((option) => `<option value="${esc(option.key)}"${option.key === selected ? " selected" : ""}>${esc(option.label)}</option>`)
+      .join("")}</select></label>
+    <div id="commissionMonthBody">${monthBody(commission, selected, undated)}</div>
+  </section>`;
+}
+
 function commissionPage(data) {
   const commission = data.commission || {};
   const count = commission.totals?.count || 0;
   const scope = commission.scope === "all" ? "all" : "rep";
-  return `${commissionKpis(commission.totals)}
+  return `${commissionMonthCard(data)}
+    ${commissionKpis(commission.totals)}
     ${count ? "" : `<section class="card"><h2>Commissions</h2><p class="notice">No admin-approved commissions yet.</p></section>`}
     ${commissionCompany("Scottish Window Tinting", commission.swt, scope)}
     ${commissionCompany("Scottish Stained Glass", commission.ssg, scope)}
@@ -805,6 +879,16 @@ document.body.addEventListener("click", (event) => {
 });
 
 document.body.addEventListener("change", (event) => {
+  if (event.target.id === "commissionMonth" && !rendering && current) {
+    view.commissionMonth = event.target.value;
+    const body = document.getElementById("commissionMonthBody");
+    if (body) {
+      const approved = approvedRows(current.commission || {});
+      const undated = approved.filter((row) => !/^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ""))).length;
+      body.innerHTML = monthBody(current.commission || {}, event.target.value, undated);
+    }
+    return;
+  }
   if (event.target.id === "yearSelect" && !rendering && event.target.value !== view.year) {
     view.year = event.target.value;
     load();
