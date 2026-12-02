@@ -21,7 +21,7 @@ The body limit is about 4 MB. A `400` response stores nothing, so the previous s
 { "ok": true, "replaced_at": "2026-12-01T00:00:00.000Z", "counts": { "reps": 1, "sheets": 2, "approved": 1, "pending": 1, "stored_reps": 4 } }
 ```
 
-Upload one rep at a time, and include every year tab that should remain for that rep. Reps omitted from the payload stay as they are. Sending the same rep again replaces all of that rep's approved rows. A valid sheet whose rows are all unapproved clears that rep. `stored_reps` is how many reps have approved rows after the upload.
+Upload one rep at a time, and include every year tab that should remain for that company. Reps omitted from the payload stay as they are. Sending a rep again replaces only the companies included in that upload, so an SWT upload leaves that rep's SSG rows in place. A sheet with an empty `rows` array clears that rep for that company. `stored_reps` is how many reps have rows after the upload.
 
 ```bash
 DATA_INGEST_URL=https://<host> COMMISSION_INGEST_TOKEN=... node scripts/push-commissions.mjs /path/to/commissions.json
@@ -81,7 +81,7 @@ Zoho checkbox cells arrive as the strings `TRUE` and `FALSE`. Boolean `true` / `
 }
 ```
 
-The sample amounts above are fake. In that example the server stores `J-100` and `J-200` as approved and stores `Dropped Sample` as pending. Pending rows stay off the approved totals. Send the unapproved rows again whenever you upload that rep; a new upload replaces all of that rep's rows.
+The sample amounts above are fake. In that example the server stores `J-100` and `J-200` as approved and stores `Dropped Sample` as pending. Pending rows stay off the approved totals. Send the unapproved rows again whenever you upload that company; a new upload replaces that rep's rows for the companies in the payload only. `Pre Tax $`, `Pre Tax`, and `Amount Pre Tax` are also accepted as the job total.
 
 Stored fields are job number, client, date sold, job total, total commission, 1st and 2nd commission, both paid flags, validated, and notes, plus rep, company, year, and tab. Zoho number, location, over/under, and validator note are not stored.
 
