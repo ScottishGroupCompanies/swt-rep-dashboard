@@ -19,7 +19,7 @@ const HEADER_FIELDS = [
   ["client", ["client", "customer"]],
   ["job_no", ["job #", "job#", "job no", "job no.", "job number"]],
   ["date_sold", ["date sold"]],
-  ["job_total", ["job total", "pre fee $", "pre fee", "post tax"]],
+  ["job_total", ["job total", "pre fee $", "pre fee", "post tax", "pre tax $", "pre tax", "amount pre tax"]],
   ["total_comm", ["total comm", "total commission", "comm"]],
   ["first_commission", ["1st commission", "1st comm", "first commission"]],
   ["second_commission", ["2nd commission", "2nd comm", "second commission"]],
@@ -178,7 +178,7 @@ function locateHeaders(headers) {
       index.secondPaidDate = position;
       return;
     }
-    if ((key === "dh vrfy" || key === "ah" || key === "bp") && !paidChecks.includes(position)) {
+    if ((key === "dh vrfy" || key === "ah" || key === "ah vrfy" || key === "bp") && !paidChecks.includes(position)) {
       paidChecks.push(position);
       return;
     }
@@ -257,12 +257,19 @@ function blankRow(row) {
 function touchRep(bucket, rep) {
   const key = normalizeName(rep);
   if (!key || bucket.byRep.has(key)) return;
-  bucket.byRep.set(key, { rep, rows: [] });
+  bucket.byRep.set(key, { rep, rows: [], companies: new Set() });
+}
+
+function noteCompany(bucket, rep, company) {
+  touchRep(bucket, rep);
+  const entry = bucket.byRep.get(normalizeName(rep));
+  if (entry && company) entry.companies.add(company);
 }
 
 function pushRow(bucket, rep, row) {
   const key = normalizeName(rep);
-  const entry = bucket.byRep.get(key) || { rep, rows: [] };
+  const entry = bucket.byRep.get(key) || { rep, rows: [], companies: new Set() };
+  if (!entry.companies) entry.companies = new Set();
   entry.rows.push(row);
   bucket.byRep.set(key, entry);
   if (row.admin_approved) bucket.approved += 1;
@@ -278,8 +285,11 @@ function paidFlags(raw, located) {
   };
 }
 
-function inferDateColumn(rows, index) {
+function inferDateColumn(rows, index, headers = []) {
   const neighbors = new Set();
+  (headers || []).forEach((header, at) => {
+    if (!normalizeHeader(header)) neighbors.add(at);
+  });
   const addNeighbors = (at) => {
     if (at == null || at < 0) return;
     if (at > 0) neighbors.add(at - 1);
@@ -288,6 +298,7 @@ function inferDateColumn(rows, index) {
   addNeighbors(index.loc);
   addNeighbors(index.zoho);
   const used = new Set(Object.values(index).filter((value) => typeof value === "number" && value >= 0));
+  if (index.date_sold != null) used.delete(index.date_sold);
   const data = (rows || []).filter((row) => Array.isArray(row) && !blankRow(row));
   let best = null;
   let bestCount = 0;
@@ -347,9 +358,14 @@ function readSheets(rep, sheets, where, bucket, errors) {
       errors.push(`${label}: ${located.error}`);
       return;
     }
-    if (located.index.date_sold == null && Array.isArray(sheet.rows)) {
-      const inferred = inferDateColumn(sheet.rows, located.index);
-      if (inferred != null) located.index.date_sold = inferred;
+    noteCompany(bucket, rep, company);
+    if (Array.isArray(sheet.rows)) {
+      const labelled = located.index.date_sold;
+      const hasDates = labelled != null && sheet.rows.some((row) => Array.isArray(row) && dateSold(cell(row, labelled)));
+      if (!hasDates) {
+        const inferred = inferDateColumn(sheet.rows, located.index, sheet.headers);
+        if (inferred != null) located.index.date_sold = inferred;
+      }
     }
     if (!Array.isArray(sheet.rows)) {
       errors.push(`${label}.rows must be an array.`);
@@ -428,7 +444,7 @@ function readNormalized(rows, bucket, errors) {
       errors.push(`${where}.rep ${resolved.error}`);
       return;
     }
-    touchRep(bucket, resolved);
+    noteCompany(bucket, resolved, company);
     pushRow(bucket, resolved, normalizedRow(raw, company));
   });
 }
@@ -438,7 +454,11 @@ function finish(body, bucket, errors) {
   if (bucket.approved + bucket.pending > MAX_ROWS) errors.push("Too many commission rows.");
   if (errors.length) return { ok: false, errors: errors.slice(0, 12) };
   const reps = [...bucket.byRep.values()]
-    .map((entry) => ({ rep: entry.rep, rows: entry.rows }))
+    .map((entry) => ({
+      rep: entry.rep,
+      companies: [...(entry.companies || [])].sort(),
+      rows: entry.rows,
+    }))
     .sort((a, b) => a.rep.localeCompare(b.rep));
   return {
     ok: true,
@@ -707,8 +727,16 @@ export function mergeCommissionSnapshots(existing, incoming) {
     const key = normalizeName(rep);
     if (!key) continue;
     const rows = (entry.rows || []).map(cleanStoredRow).filter(Boolean);
-    if (!rows.length) byRep.delete(key);
-    else byRep.set(key, { rep, rows });
+    const replaced = new Set(
+      Array.isArray(entry.companies) && entry.companies.length
+        ? entry.companies.filter((company) => company === "SWT" || company === "SSG")
+        : rows.map((row) => row.company),
+    );
+    const prior = byRep.get(key);
+    const kept = (prior?.rows || []).filter((row) => !replaced.has(row.company));
+    const next = [...kept, ...rows];
+    if (!next.length) byRep.delete(key);
+    else byRep.set(key, { rep: prior?.rep || rep, rows: next });
   }
   const reps = [...byRep.values()]
     .filter((entry) => entry.rows.length)
