@@ -28,6 +28,7 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.equal(client.includes("Open commissions"), false);
   assert.equal(client.includes("Commission coming soon"), false);
   assert.match(client, /\/api\/auth\/login/);
+  assert.match(html, /\.gate\s*\{[^}]*overflow:\s*auto/);
   assert.match(html, /Use access code instead/);
   assert.match(html, /id="clerkSignIn"/);
   assert.match(html, /This email isn't set up for the dashboard/);

@@ -29,7 +29,9 @@
     html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: "DM Sans", system-ui, sans-serif; }
     body.locked { overflow: hidden; }
     .gate {
-      position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+      position: fixed; inset: 0; z-index: 50; overflow: auto;
+      display: flex; flex-direction: column; align-items: center;
+      padding: 24px 16px;
       background:
         radial-gradient(900px 480px at 12% 0%, rgba(255,255,255,.08), transparent 55%),
         linear-gradient(165deg, #121c33, #1B2A4A 58%, #243656);
@@ -37,7 +39,7 @@
     }
     .gate.hidden { display: none; }
     .gate-card {
-      width: min(420px, 92vw); padding: 36px 32px 28px;
+      width: min(420px, 92vw); margin: auto; flex: none; padding: 28px 28px 24px;
       background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
       border-radius: 22px; box-shadow: 0 20px 60px rgba(0,0,0,.35); text-align: center;
     }
