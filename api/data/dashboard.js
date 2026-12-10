@@ -2,7 +2,7 @@ import { commissionView } from "../../src/approved-commissions.js";
 import { COMPANIES, companyLabel } from "../../src/reps.js";
 import { buildDashboard } from "../../src/view.js";
 import { queryOf, vercel } from "../lib/http.js";
-import { readSession } from "../lib/session.js";
+import { rejectViewer, resolveViewer } from "../lib/session.js";
 import { readCommission, readSnapshot } from "../lib/store.js";
 
 function emptySnapshot() {
@@ -28,8 +28,10 @@ export async function handle(req) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     return { status: 405, body: { error: "Method not allowed." } };
   }
-  const session = readSession(req);
-  if (!session) return { status: 401, body: { error: "Sign in required." } };
+  const viewer = await resolveViewer(req);
+  const rejected = rejectViewer(viewer);
+  if (rejected) return rejected;
+  const session = { name: viewer.name, role: viewer.role, rep: viewer.rep };
 
   let snapshot;
   try {

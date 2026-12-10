@@ -83,11 +83,25 @@ async function load() {
   if (view.company) params.set("company", view.company);
   if (view.year) params.set("year", view.year);
   if (view.rep) params.set("rep", view.rep);
-  const response = await fetch(`/api/data/dashboard?${params}`, { credentials: "same-origin" });
+  const response = await fetch(`/api/data/dashboard?${params}`, {
+    credentials: "same-origin",
+    headers: await clerkHeaders(),
+  });
   if (id !== requestId) return;
-  if (response.status === 401) {
-    showGate();
-    await loadNames();
+  if (response.status === 401 || response.status === 403) {
+    const denied = await response.json().catch(() => ({}));
+    if (id !== requestId) return;
+    if (denied.clerk === "not_allowlisted") {
+      showClerkDenied();
+      return;
+    }
+    if (response.status === 401) {
+      hideClerkDenied();
+      showGate();
+      await loadNames();
+      return;
+    }
+    document.getElementById("dash").innerHTML = `<section class="card"><p>${esc(denied.error || "The dashboard could not be loaded.")}</p></section>`;
     return;
   }
   const body = await response.json();
@@ -807,6 +821,242 @@ function applyPreset(kind) {
   renderCompare();
 }
 
+function clerkFrontendHost(publishableKey) {
+  const match = /^pk_(?:test|live)_(.+)$/.exec(String(publishableKey || "").trim());
+  if (!match) return "";
+  try {
+    const padded = match[1] + "=".repeat((4 - (match[1].length % 4)) % 4);
+    const decoded = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
+    if (!decoded.endsWith("$")) return "";
+    const host = decoded.slice(0, -1);
+    return /^[a-z0-9.-]+$/i.test(host) ? host : "";
+  } catch {
+    return "";
+  }
+}
+
+function loadScript(src, dataset) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.async = true;
+    script.crossOrigin = "anonymous";
+    if (dataset) {
+      for (const [key, value] of Object.entries(dataset)) script.dataset[key] = value;
+    }
+    script.src = src;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      script.remove();
+      reject(new Error(src));
+    };
+    document.head.appendChild(script);
+  });
+}
+
+function clerkScriptSources(publishableKey) {
+  const host = clerkFrontendHost(publishableKey);
+  const sources = [];
+  if (host) {
+    sources.push({
+      ui: `https://${host}/npm/@clerk/ui@1/dist/ui.browser.js`,
+      clerk: `https://${host}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`,
+    });
+  }
+  sources.push({
+    ui: "https://cdn.jsdelivr.net/npm/@clerk/ui@1/dist/ui.browser.js",
+    clerk: "https://cdn.jsdelivr.net/npm/@clerk/clerk-js@6/dist/clerk.browser.js",
+  });
+  return sources;
+}
+
+async function loadClerkBrowser(publishableKey) {
+  let lastError = null;
+  for (const source of clerkScriptSources(publishableKey)) {
+    try {
+      if (!window.__internal_ClerkUICtor) await loadScript(source.ui);
+      if (!window.Clerk) {
+        await loadScript(source.clerk, { clerkPublishableKey: publishableKey });
+      }
+      const clerk = clerkGlobal(publishableKey);
+      if (clerk && window.__internal_ClerkUICtor) return clerk;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error("Clerk did not load");
+}
+
+function clerkGlobal(publishableKey) {
+  const value = window.Clerk;
+  if (value && typeof value.load === "function" && typeof value.mountSignIn === "function") return value;
+  if (typeof value === "function") {
+    window.Clerk = new value(publishableKey);
+    return window.Clerk;
+  }
+  return null;
+}
+
+function signInProps() {
+  const here = `${window.location.pathname}${window.location.search}`;
+  return {
+    routing: "hash",
+    fallbackRedirectUrl: here,
+    signUpFallbackRedirectUrl: here,
+  };
+}
+
+function showCodeOption(show) {
+  const option = document.getElementById("codeOption");
+  if (option) option.hidden = !show;
+}
+
+function showClerkDenied() {
+  showGate();
+  const denied = document.getElementById("clerkDenied");
+  const button = document.getElementById("clerkSignOut");
+  const mount = document.getElementById("clerkSignIn");
+  if (denied) {
+    denied.hidden = false;
+    denied.textContent = "This email isn't set up for the dashboard.";
+  }
+  if (button) button.hidden = false;
+  if (mount) mount.hidden = true;
+  showCodeOption(true);
+}
+
+function hideClerkDenied() {
+  const denied = document.getElementById("clerkDenied");
+  const button = document.getElementById("clerkSignOut");
+  if (denied) denied.hidden = true;
+  if (button) button.hidden = true;
+}
+
+async function clerkHeaders() {
+  const session = window.Clerk?.session;
+  if (!session || typeof session.getToken !== "function") return {};
+  try {
+    const token = await session.getToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
+function mountClerkSignIn() {
+  const clerk = window.Clerk;
+  const mount = document.getElementById("clerkSignIn");
+  const denied = document.getElementById("clerkDenied");
+  if (!clerk || !mount || typeof clerk.mountSignIn !== "function") return;
+  if (denied && !denied.hidden) return;
+  mount.hidden = false;
+  try {
+    clerk.unmountSignIn?.(mount);
+  } catch {
+    // The node was not mounted yet.
+  }
+  try {
+    clerk.mountSignIn(mount, signInProps());
+    showCodeOption(true);
+  } catch {
+    showCodeOption(false);
+  }
+}
+
+let clerkEntry = null;
+let signingOut = false;
+
+function enterFromClerk() {
+  if (signingOut) return Promise.resolve();
+  if (document.getElementById("app").classList.contains("visible")) return Promise.resolve();
+  if (!clerkEntry) clerkEntry = enterFromClerkOnce().finally(() => {
+    clerkEntry = null;
+  });
+  return clerkEntry;
+}
+
+async function enterFromClerkOnce() {
+  if (document.getElementById("app").classList.contains("visible")) return;
+  const response = await fetch("/api/auth/session", {
+    credentials: "same-origin",
+    headers: await clerkHeaders(),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (document.getElementById("app").classList.contains("visible")) return;
+  if (body.clerk === "not_allowlisted") {
+    showClerkDenied();
+    return;
+  }
+  if (!response.ok) return;
+  hideClerkDenied();
+  view.company = null;
+  view.year = null;
+  view.rep = null;
+  view.section = "sales";
+  showApp();
+  await load();
+}
+
+async function setupClerk() {
+  let config;
+  try {
+    const response = await fetch("/api/auth/clerk-config", { credentials: "same-origin" });
+    if (!response.ok) return;
+    config = await response.json();
+  } catch {
+    return;
+  }
+  if (!config?.enabled || !config.publishableKey) return;
+  let clerk;
+  try {
+    clerk = await loadClerkBrowser(config.publishableKey);
+    await clerk.load({
+      ui: { ClerkUI: window.__internal_ClerkUICtor },
+    });
+  } catch {
+    return;
+  }
+  clerk.addListener((resources) => {
+    if (resources?.session && !signingOut) void enterFromClerk();
+  });
+  if (clerk.session) {
+    await enterFromClerk();
+    return;
+  }
+  mountClerkSignIn();
+}
+
+async function signOut() {
+  if (signingOut) return;
+  signingOut = true;
+  current = null;
+  view.company = null;
+  view.year = null;
+  view.rep = null;
+  view.section = "sales";
+  hideClerkDenied();
+  showGate();
+  try {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    } catch {
+      // Still sign out of Clerk so the next person does not inherit the email session.
+    }
+    const clerk = window.Clerk;
+    if (clerk && typeof clerk.signOut === "function") {
+      try {
+        const here = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+        await clerk.signOut({ redirectUrl: here });
+      } catch {
+        // The access-code cookie is already cleared.
+      }
+    }
+    mountClerkSignIn();
+    await loadNames();
+  } finally {
+    signingOut = false;
+  }
+}
+
 document.getElementById("signIn").addEventListener("submit", async (event) => {
   event.preventDefault();
   const error = document.getElementById("gateError");
@@ -829,6 +1079,7 @@ document.getElementById("signIn").addEventListener("submit", async (event) => {
     }
     error.textContent = "";
     document.getElementById("code").value = "";
+    hideClerkDenied();
     view.company = null;
     view.year = null;
     view.rep = null;
@@ -869,16 +1120,8 @@ document.body.addEventListener("click", (event) => {
     view.section = "sales";
     load();
   }
-  if (event.target.id === "signOut") {
-    fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).finally(() => {
-      current = null;
-      view.company = null;
-      view.year = null;
-      view.rep = null;
-      view.section = "sales";
-      showGate();
-      loadNames();
-    });
+  if (event.target.id === "signOut" || event.target.id === "clerkSignOut") {
+    void signOut();
   }
   if (event.target.dataset.preset) applyPreset(event.target.dataset.preset);
 });
@@ -903,10 +1146,25 @@ document.body.addEventListener("change", (event) => {
 });
 
 showGate();
+const clerkPromise = setupClerk();
 loadNames().then(async () => {
-  const response = await fetch("/api/auth/session", { credentials: "same-origin" });
-  if (response.ok) {
-    showApp();
-    await load();
+  try {
+    const response = await fetch("/api/auth/session", {
+      credentials: "same-origin",
+      headers: await clerkHeaders(),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (body.clerk === "not_allowlisted") {
+      showClerkDenied();
+      return;
+    }
+    if (response.ok) {
+      showApp();
+      await load();
+      return;
+    }
+  } catch {
+    // A stored access-code session can still be restored after Clerk finishes loading.
   }
+  await clerkPromise;
 });

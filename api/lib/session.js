@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { readClerkViewer } from "./clerk.js";
 import { header } from "./http.js";
 
 const COOKIE = "sgc_session";
@@ -72,4 +73,24 @@ export function requestIsSecure(req) {
   if (process.env.VERCEL === "1") return true;
   const proto = header(req, "x-forwarded-proto");
   return proto.split(",")[0].trim() === "https";
+}
+
+export async function resolveViewer(req) {
+  const session = readSession(req);
+  if (session) return { name: session.name, role: session.role, rep: session.rep, method: "code" };
+  const clerk = await readClerkViewer(req);
+  if (!clerk) return null;
+  if (clerk.clerk === "not_allowlisted") return { clerk: "not_allowlisted" };
+  return { name: clerk.name, role: clerk.role, rep: clerk.rep, method: "clerk" };
+}
+
+export function rejectViewer(viewer) {
+  if (!viewer) return { status: 401, body: { error: "Sign in required." } };
+  if (viewer.clerk === "not_allowlisted") {
+    return {
+      status: 403,
+      body: { error: "This email isn't set up for the dashboard.", clerk: "not_allowlisted" },
+    };
+  }
+  return null;
 }

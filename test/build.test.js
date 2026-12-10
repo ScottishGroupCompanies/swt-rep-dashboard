@@ -28,6 +28,17 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.equal(client.includes("Open commissions"), false);
   assert.equal(client.includes("Commission coming soon"), false);
   assert.match(client, /\/api\/auth\/login/);
+  assert.match(html, /Use access code instead/);
+  assert.match(html, /id="clerkSignIn"/);
+  assert.match(html, /This email isn't set up for the dashboard/);
+  assert.match(client, /\/api\/auth\/clerk-config/);
+  assert.match(client, /cdn\.jsdelivr\.net\/npm\/@clerk\/clerk-js@6\/dist\/clerk\.browser\.js/);
+  assert.match(client, /@clerk\/ui@1\/dist\/ui\.browser\.js/);
+  assert.match(client, /Authorization/);
+  assert.match(client, /signOut/);
+  assert.equal(published.includes("CLERK_SECRET_KEY"), false);
+  assert.equal(published.includes("DASHBOARD_CLERK_USERS"), false);
+  assert.equal(published.includes("codeHash"), false);
   assert.equal(published.includes("nick_dashboard"), false);
   assert.equal(published.includes("admin-jobs"), false);
   assert.equal(published.includes("REP_CODE"), false);

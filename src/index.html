@@ -41,11 +41,12 @@
       background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
       border-radius: 22px; box-shadow: 0 20px 60px rgba(0,0,0,.35); text-align: center;
     }
+    .gate-card:has(#clerkSignIn:not(:empty)) { width: min(520px, 94vw); }
     .brand-logo { height: 52px; width: auto; max-width: 100%; color: var(--navy); display: block; }
     .gate .brand-logo { height: 64px; margin: 0 auto 18px; color: #fff; }
     .brand-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; min-width: 0; }
-    .gate h1 { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; font-size: 2rem; margin: 0 0 6px; }
-    .gate p { color: rgba(255,255,255,.72); margin: 0 0 18px; font-size: .95rem; }
+    .gate-card > h1 { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; font-size: 2rem; margin: 0 0 6px; }
+    .gate-intro { color: rgba(255,255,255,.72); margin: 0 0 18px; font-size: .95rem; }
     .field { text-align: left; margin-bottom: 12px; }
     .field span { display: block; font-size: .78rem; font-weight: 600; margin-bottom: 6px; color: rgba(255,255,255,.8); }
     .field select, .field input {
@@ -53,11 +54,21 @@
       background: rgba(0,0,0,.25); color: #fff; font: inherit;
     }
     .field select option { color: #1B2A4A; }
-    .gate button {
+    #signIn button, #clerkSignOut {
       width: 100%; margin-top: 8px; padding: 14px 16px; border: 0; border-radius: 12px;
       background: #fff; color: var(--navy); font-weight: 600; font-size: 1rem; cursor: pointer;
     }
     .gate-error { color: #fecaca; min-height: 1.2em; font-size: .85rem; margin-top: 10px; }
+    #clerkSignIn { margin: 0 auto 8px; text-align: initial; }
+    #clerkSignIn:empty, #clerkSignIn[hidden] { display: none; margin: 0; }
+    .clerk-denied { color: #fecaca; margin: 8px 0 0; font-size: .95rem; }
+    .clerk-denied[hidden], #clerkSignOut[hidden] { display: none; }
+    .gate-or {
+      display: flex; align-items: center; gap: 10px; margin: 18px 0 14px;
+      color: rgba(255,255,255,.62); font-size: .78rem; font-weight: 600; letter-spacing: .04em;
+    }
+    .gate-or::before, .gate-or::after { content: ""; flex: 1; height: 1px; background: rgba(255,255,255,.18); }
+    .gate-or[hidden] { display: none; }
     .app { display: none; max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
     .app.visible { display: block; }
     header.top { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; margin-bottom: 18px; }
@@ -82,7 +93,7 @@
       border-color: var(--navy);
       background: #e8eef6;
     }
-    .switch button:focus-visible, .filters button:focus-visible, .back-link:focus-visible, .compare-toolbar button:focus-visible, .card button:not(.name-button):focus-visible, table.jobs button:focus-visible, .gate button:focus-visible {
+    .switch button:focus-visible, .filters button:focus-visible, .back-link:focus-visible, .compare-toolbar button:focus-visible, .card button:not(.name-button):focus-visible, table.jobs button:focus-visible, #signIn button:focus-visible, #clerkSignOut:focus-visible {
       outline: 2px solid var(--navy);
       outline-offset: 2px;
     }
@@ -184,7 +195,7 @@
 </head>
 <body class="locked">
   <div class="gate" id="gate">
-    <form class="gate-card" id="signIn">
+    <div class="gate-card">
       <svg class="brand-logo" viewBox="0 0 268 56" role="img" aria-label="Scottish Group Companies">
         <rect width="56" height="56" rx="4" fill="#ffffff"/>
         <g fill="#1B2A4A">
@@ -197,12 +208,18 @@
         <text x="72" y="46" fill="currentColor" font-family="DM Sans, Helvetica, Arial, sans-serif" font-size="9" letter-spacing="2.6">GROUP COMPANIES</text>
       </svg>
       <h1>Rep Dashboard</h1>
-      <p>Scottish Window Tinting, Scottish Stained Glass, and Scottish Home Improvements</p>
-      <label class="field"><span>Name</span><select id="name" name="name" required><option value="">Loading names…</option></select></label>
-      <label class="field"><span>Code</span><input id="code" name="code" type="password" autocomplete="current-password" required /></label>
-      <button type="submit" id="signInBtn">Sign in</button>
-      <div class="gate-error" id="gateError" role="alert"></div>
-    </form>
+      <p class="gate-intro">Scottish Window Tinting, Scottish Stained Glass, and Scottish Home Improvements</p>
+      <div id="clerkSignIn"></div>
+      <p class="clerk-denied" id="clerkDenied" hidden role="alert">This email isn't set up for the dashboard.</p>
+      <button type="button" id="clerkSignOut" hidden>Sign out</button>
+      <div class="gate-or" id="codeOption" hidden>Use access code instead</div>
+      <form id="signIn">
+        <label class="field"><span>Name</span><select id="name" name="name" required><option value="">Loading names…</option></select></label>
+        <label class="field"><span>Code</span><input id="code" name="code" type="password" autocomplete="current-password" required /></label>
+        <button type="submit" id="signInBtn">Sign in</button>
+        <div class="gate-error" id="gateError" role="alert"></div>
+      </form>
+    </div>
   </div>
 
   <main class="app" id="app">
