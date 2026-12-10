@@ -4,7 +4,9 @@ import { canonicalMonth } from "./months.js";
 import { compareReps, periodLabel } from "./rep-compare.js";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-const view = { company: null, year: null, rep: null };
+const view = { company: null, year: null, rep: null, mode: "admin" };
+const VIEW_KEY = "sgc-dashboard-view";
+let demoRep = null;
 let current = null;
 let charts = [];
 let requestId = 0;
@@ -57,24 +59,35 @@ function showApp() {
   document.getElementById("app").classList.add("visible");
 }
 
-async function loadNames() {
-  const error = document.getElementById("gateError");
-  const select = document.getElementById("name");
+function storedView() {
   try {
-    const response = await fetch("/api/auth/names", { credentials: "same-origin" });
-    const body = await response.json();
-    if (!response.ok) {
-      error.textContent = body.error || "Sign-in is not available.";
-      select.innerHTML = `<option value="">Sign-in unavailable</option>`;
-      return;
-    }
-    select.innerHTML = `<option value="">Choose your name</option>${body.names
-      .map((name) => `<option value="${esc(name)}">${esc(name)}</option>`)
-      .join("")}`;
-    error.textContent = "";
+    return localStorage.getItem(VIEW_KEY) === "demo" ? "demo" : "admin";
   } catch {
-    error.textContent = "Sign-in is not available.";
+    return "admin";
   }
+}
+
+function rememberView(mode) {
+  try {
+    localStorage.setItem(VIEW_KEY, mode);
+  } catch {
+    // The choice still applies until the page is closed.
+  }
+}
+
+function showUnconfigured() {
+  const error = document.getElementById("gateError");
+  const mount = document.getElementById("clerkSignIn");
+  if (mount) mount.hidden = true;
+  if (error) {
+    error.hidden = false;
+    error.textContent = "Sign-in is not configured.";
+  }
+}
+
+function hideUnconfigured() {
+  const error = document.getElementById("gateError");
+  if (error) error.hidden = true;
 }
 
 async function load() {
@@ -83,6 +96,7 @@ async function load() {
   if (view.company) params.set("company", view.company);
   if (view.year) params.set("year", view.year);
   if (view.rep) params.set("rep", view.rep);
+  if (view.mode === "demo" && demoRep) params.set("view", "demo");
   const response = await fetch(`/api/data/dashboard?${params}`, {
     credentials: "same-origin",
     headers: await clerkHeaders(),
@@ -98,7 +112,6 @@ async function load() {
     if (response.status === 401) {
       hideClerkDenied();
       showGate();
-      await loadNames();
       return;
     }
     document.getElementById("dash").innerHTML = `<section class="card"><p>${esc(denied.error || "The dashboard could not be loaded.")}</p></section>`;
@@ -328,6 +341,7 @@ function render(data) {
   rendering = true;
   try {
   clearCharts();
+  updateViewToggle(data.demoRep || "");
   const onCommissions = data.commission?.status === "ready" && view.section === "commissions";
   document.getElementById("pageTitle").textContent = data.viewing
     ? `${data.viewing} · ${data.companyLabel}`
@@ -905,9 +919,17 @@ function signInProps() {
   };
 }
 
-function showCodeOption(show) {
-  const option = document.getElementById("codeOption");
-  if (option) option.hidden = !show;
+function updateViewToggle(name) {
+  const group = document.getElementById("viewSwitch");
+  if (!group) return;
+  if (!name) {
+    group.hidden = true;
+    group.innerHTML = "";
+    return;
+  }
+  const demo = view.mode === "demo";
+  group.hidden = false;
+  group.innerHTML = `<button type="button" data-dashboard-view="admin" class="${demo ? "" : "active"}" aria-pressed="${demo ? "false" : "true"}">Admin view</button><button type="button" data-dashboard-view="demo" class="${demo ? "active" : ""}" aria-pressed="${demo ? "true" : "false"}">Demo view (${esc(name)})</button>`;
 }
 
 function showClerkDenied() {
@@ -915,13 +937,13 @@ function showClerkDenied() {
   const denied = document.getElementById("clerkDenied");
   const button = document.getElementById("clerkSignOut");
   const mount = document.getElementById("clerkSignIn");
+  hideUnconfigured();
   if (denied) {
     denied.hidden = false;
     denied.textContent = "This email isn't set up for the dashboard.";
   }
   if (button) button.hidden = false;
   if (mount) mount.hidden = true;
-  showCodeOption(true);
 }
 
 function hideClerkDenied() {
@@ -956,9 +978,9 @@ function mountClerkSignIn() {
   }
   try {
     clerk.mountSignIn(mount, signInProps());
-    showCodeOption(true);
+    hideUnconfigured();
   } catch {
-    showCodeOption(false);
+    showUnconfigured();
   }
 }
 
@@ -987,6 +1009,8 @@ async function enterFromClerkOnce() {
     return;
   }
   if (!response.ok) return;
+  demoRep = body.demoRep || null;
+  view.mode = demoRep ? storedView() : "admin";
   hideClerkDenied();
   view.company = null;
   view.year = null;
@@ -1000,12 +1024,19 @@ async function setupClerk() {
   let config;
   try {
     const response = await fetch("/api/auth/clerk-config", { credentials: "same-origin" });
-    if (!response.ok) return;
+    if (!response.ok) {
+      showUnconfigured();
+      return;
+    }
     config = await response.json();
   } catch {
+    showUnconfigured();
     return;
   }
-  if (!config?.enabled || !config.publishableKey) return;
+  if (!config?.enabled || !config.publishableKey) {
+    showUnconfigured();
+    return;
+  }
   let clerk;
   try {
     clerk = await loadClerkBrowser(config.publishableKey);
@@ -1013,6 +1044,7 @@ async function setupClerk() {
       ui: { ClerkUI: window.__internal_ClerkUICtor },
     });
   } catch {
+    showUnconfigured();
     return;
   }
   clerk.addListener((resources) => {
@@ -1051,49 +1083,24 @@ async function signOut() {
       }
     }
     mountClerkSignIn();
-    await loadNames();
   } finally {
     signingOut = false;
   }
 }
 
-document.getElementById("signIn").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const error = document.getElementById("gateError");
-  const button = document.getElementById("signInBtn");
-  button.disabled = true;
-  try {
-    const response = await fetch("/api/auth/login", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: document.getElementById("name").value,
-        code: document.getElementById("code").value,
-      }),
-    });
-    const body = await response.json();
-    if (!response.ok) {
-      error.textContent = body.error || "That name or code is not valid.";
-      return;
-    }
-    error.textContent = "";
-    document.getElementById("code").value = "";
-    hideClerkDenied();
-    view.company = null;
-    view.year = null;
-    view.rep = null;
-    view.section = "sales";
-    showApp();
-    await load();
-  } catch {
-    error.textContent = "Sign-in is not available.";
-  } finally {
-    button.disabled = false;
-  }
-});
-
 document.body.addEventListener("click", (event) => {
+  const dashboardView = event.target.closest("[data-dashboard-view]");
+  if (dashboardView && demoRep) {
+    const next = dashboardView.dataset.dashboardView === "demo" ? "demo" : "admin";
+    view.mode = next;
+    rememberView(next);
+    if (next === "demo") {
+      view.rep = null;
+      view.section = "sales";
+    }
+    load();
+    return;
+  }
   const section = event.target.closest("[data-section]");
   if (section && current) {
     view.section = section.dataset.section === "commissions" ? "commissions" : "sales";
@@ -1146,25 +1153,4 @@ document.body.addEventListener("change", (event) => {
 });
 
 showGate();
-const clerkPromise = setupClerk();
-loadNames().then(async () => {
-  try {
-    const response = await fetch("/api/auth/session", {
-      credentials: "same-origin",
-      headers: await clerkHeaders(),
-    });
-    const body = await response.json().catch(() => ({}));
-    if (body.clerk === "not_allowlisted") {
-      showClerkDenied();
-      return;
-    }
-    if (response.ok) {
-      showApp();
-      await load();
-      return;
-    }
-  } catch {
-    // A stored access-code session can still be restored after Clerk finishes loading.
-  }
-  await clerkPromise;
-});
+setupClerk();

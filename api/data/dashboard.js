@@ -31,7 +31,8 @@ export async function handle(req) {
   const viewer = await resolveViewer(req);
   const rejected = rejectViewer(viewer);
   if (rejected) return rejected;
-  const session = { name: viewer.name, role: viewer.role, rep: viewer.rep };
+  const query = queryOf(req);
+  const session = scopeSession(viewer, query);
 
   let snapshot;
   try {
@@ -41,12 +42,11 @@ export async function handle(req) {
     return { status: 502, body: { error: "Sales data could not be read." } };
   }
   const commissionStore = await loadCommission();
-  const query = queryOf(req);
   if (!snapshot) {
     if (session.role === "rep") {
-      return buildDashboard(emptySnapshot(), session, query, commissionStore);
+      return annotate(buildDashboard(emptySnapshot(), session, query, commissionStore), viewer);
     }
-    return {
+    return annotate({
       status: 200,
       body: {
         empty: true,
@@ -55,9 +55,23 @@ export async function handle(req) {
         companies: ["SGC", ...COMPANIES].map((id) => ({ id, label: companyLabel(id) })),
         commission: commissionView(commissionStore, null, { all: session.role === "admin" }),
       },
-    };
+    }, viewer);
   }
-  return buildDashboard(snapshot, session, query, commissionStore);
+  return annotate(buildDashboard(snapshot, session, query, commissionStore), viewer);
+}
+
+function scopeSession(viewer, query) {
+  if (viewer.demoRep && query.view === "demo") {
+    return { name: viewer.name, role: "rep", rep: viewer.demoRep };
+  }
+  return { name: viewer.name, role: viewer.role, rep: viewer.rep };
+}
+
+function annotate(result, viewer) {
+  if (viewer.demoRep && result?.body && typeof result.body === "object") {
+    result.body.demoRep = viewer.demoRep;
+  }
+  return result;
 }
 
 export default vercel(handle);

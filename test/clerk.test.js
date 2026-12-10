@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
+import { access, readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { hashCode } from "../src/auth.js";
 import { handle as clerkConfig } from "../api/auth/clerk-config.js";
-import { handle as login } from "../api/auth/login.js";
+import { handle as logout } from "../api/auth/logout.js";
 import { handle as session } from "../api/auth/session.js";
 import { handle as dashboard } from "../api/data/dashboard.js";
 import { lookupClerkUser, readClerkViewer, setClerkDepsForTests } from "../api/lib/clerk.js";
-import { resetRateLimit } from "../api/lib/ratelimit.js";
 import { resetMemoryStore } from "../api/lib/store.js";
 
-const codeHash = hashCode("test-code");
 const ENV_KEYS = [
   "CLERK_SECRET_KEY",
   "DASHBOARD_CLERK_USERS",
@@ -75,27 +73,12 @@ function allowlist(users) {
   process.env.DASHBOARD_CLERK_USERS = JSON.stringify(users);
 }
 
-function post(body, headers = {}, ip = "10.8.0.1") {
-  return {
-    method: "POST",
-    headers: { authorization: headers.authorization || "", "x-forwarded-for": ip, ...headers },
-    body,
-    socket: { remoteAddress: ip },
-  };
-}
-
 describe("clerk", { concurrency: false }, () => {
   beforeEach(() => {
     saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
     for (const key of ENV_KEYS) delete process.env[key];
     process.env.DATA_STORE = "memory";
-    process.env.SESSION_SECRET = "test-session-secret";
-    process.env.DASHBOARD_LOGINS = JSON.stringify({
-      Admin: { role: "admin", codeHash },
-      Ada: { role: "rep", rep: "Ada Example", codeHash },
-    });
     resetMemoryStore();
-    resetRateLimit();
     installIdleDeps();
     originalFetch = globalThis.fetch;
     globalThis.fetch = async () => {
@@ -116,10 +99,19 @@ describe("clerk", { concurrency: false }, () => {
     process.env.DASHBOARD_CLERK_USERS = JSON.stringify({
       " Ada@Example.com ": { name: "Ada", role: "rep", rep: "Ada Example" },
       "admin@example.com": { name: "Admin", role: "admin", rep: "ignored" },
+      "lead@example.com": { name: "Jenny", role: "admin", demoRep: "Jenny" },
+      "skip@example.com": { name: "Ada", role: "admin", demoRep: "HOO" },
       "house@example.com": { name: "House", role: "rep", rep: "HOO" },
     });
     assert.deepEqual(lookupClerkUser("ADA@example.com"), { name: "Ada", role: "rep", rep: "Ada Example" });
     assert.deepEqual(lookupClerkUser("admin@example.com"), { name: "Admin", role: "admin", rep: null });
+    assert.deepEqual(lookupClerkUser("lead@example.com"), {
+      name: "Jenny",
+      role: "admin",
+      rep: null,
+      demoRep: "Jenny",
+    });
+    assert.deepEqual(lookupClerkUser("skip@example.com"), { name: "Ada", role: "admin", rep: null });
     assert.equal(lookupClerkUser("house@example.com"), null);
     assert.equal(lookupClerkUser("other@example.com"), null);
     delete process.env.DASHBOARD_CLERK_USERS;
@@ -239,16 +231,19 @@ describe("clerk", { concurrency: false }, () => {
     assert.deepEqual(seen, ["from-header"]);
   });
 
-  test("code login still works unchanged and wins over Clerk", async () => {
-    const response = await login(post({ name: "Ada", code: "test-code" }));
-    assert.equal(response.status, 200);
-    assert.deepEqual(response.body, { name: "Ada", role: "rep" });
-    assert.match(response.headers["Set-Cookie"], /^sgc_session=/);
-    const cookie = response.headers["Set-Cookie"];
+  test("code endpoints are gone and a code cookie alone is 401", async () => {
+    await assert.rejects(access(new URL("../api/auth/login.js", import.meta.url)));
+    await assert.rejects(access(new URL("../api/auth/names.js", import.meta.url)));
+    const devServer = await readFile(new URL("../scripts/dev-server.mjs", import.meta.url), "utf8");
+    assert.equal(devServer.includes("/api/auth/login"), false);
+    assert.equal(devServer.includes("/api/auth/names"), false);
 
+    allowlist({ "ada@example.com": { name: "Ada", role: "rep", rep: "Ada Example" } });
+    useClerk("ada@example.com");
+    const cookie = "sgc_session=old-code-session.sig";
     const codeSession = await session({ method: "GET", headers: { cookie } });
-    assert.equal(codeSession.status, 200);
-    assert.deepEqual(codeSession.body, { name: "Ada", role: "rep", method: "code" });
+    assert.equal(codeSession.status, 401);
+    assert.deepEqual(codeSession.body, { error: "Sign in required." });
     assert.equal(verifyCalls, 0);
 
     const dash = await dashboard({
@@ -256,22 +251,30 @@ describe("clerk", { concurrency: false }, () => {
       headers: { cookie },
       url: "/api/data/dashboard",
     });
-    assert.equal(dash.status, 200);
-    assert.equal(dash.body.viewer, "Ada");
-    assert.equal(dash.body.role, "rep");
-
-    const wrong = await login(post({ name: "Ada", code: "nope" }, {}, "10.8.0.9"));
-    assert.equal(wrong.status, 401);
-    assert.deepEqual(wrong.body, { error: "That name or code is not valid." });
-
-    allowlist({ "other@example.com": { name: "Other", role: "admin" } });
-    useClerk("other@example.com", { userId: "user_other" });
-    const mixed = await session({
-      method: "GET",
-      headers: { cookie, authorization: "Bearer clerk-token" },
-    });
-    assert.deepEqual(mixed.body, { name: "Ada", role: "rep", method: "code" });
+    assert.equal(dash.status, 401);
+    assert.deepEqual(dash.body, { error: "Sign in required." });
+    assert.equal(dash.body.kpis, undefined);
     assert.equal(verifyCalls, 0);
+
+    const cleared = await logout({ method: "POST", headers: { cookie } });
+    assert.equal(cleared.status, 200);
+    assert.match(cleared.headers["Set-Cookie"], /sgc_session=;/);
+    assert.match(cleared.headers["Set-Cookie"], /Max-Age=0/);
+  });
+
+  test("session includes demoRep only for that viewer", async () => {
+    allowlist({
+      "lead@example.com": { name: "Jenny", role: "admin", demoRep: "Jenny" },
+      "ada@example.com": { name: "Ada", role: "rep", rep: "Ada Example" },
+    });
+    useClerk("lead@example.com", { userId: "user_lead" });
+    const lead = await session({ method: "GET", headers: { authorization: "Bearer clerk-token" } });
+    assert.deepEqual(lead.body, { name: "Jenny", role: "admin", method: "clerk", demoRep: "Jenny" });
+
+    useClerk("ada@example.com");
+    const ada = await session({ method: "GET", headers: { authorization: "Bearer clerk-token" } });
+    assert.equal(ada.body.demoRep, undefined);
+    assert.equal(ada.body.role, "rep");
   });
 
   test("clerk-config returns only the public publishable key", async () => {

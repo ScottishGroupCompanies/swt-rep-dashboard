@@ -2,8 +2,6 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import names from "../api/auth/names.js";
-import login from "../api/auth/login.js";
 import logout from "../api/auth/logout.js";
 import session from "../api/auth/session.js";
 import clerkConfig from "../api/auth/clerk-config.js";
@@ -14,8 +12,6 @@ import ingestCommission from "../api/ingest/commission.js";
 const root = join(fileURLToPath(new URL("..", import.meta.url)), "public");
 const port = Number(process.env.PORT || 4173);
 const routes = {
-  "/api/auth/names": names,
-  "/api/auth/login": login,
   "/api/auth/logout": logout,
   "/api/auth/session": session,
   "/api/auth/clerk-config": clerkConfig,

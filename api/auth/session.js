@@ -8,7 +8,9 @@ export async function handle(req) {
   const viewer = await resolveViewer(req);
   const rejected = rejectViewer(viewer);
   if (rejected) return rejected;
-  return { status: 200, body: { name: viewer.name, role: viewer.role, method: viewer.method } };
+  const body = { name: viewer.name, role: viewer.role, method: viewer.method };
+  if (viewer.demoRep) body.demoRep = viewer.demoRep;
+  return { status: 200, body };
 }
 
 export default vercel(handle);

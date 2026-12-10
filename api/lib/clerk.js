@@ -49,15 +49,27 @@ function userMap() {
   return map;
 }
 
+function optionalDemoRep(value) {
+  const demoRep = String(value?.demoRep ?? "").trim();
+  if (!demoRep || isExcludedRep(demoRep)) return "";
+  return demoRep;
+}
+
+function withDemoRep(viewer, value) {
+  const demoRep = optionalDemoRep(value);
+  if (!demoRep) return viewer;
+  return { ...viewer, demoRep };
+}
+
 function normalizeViewer(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const name = String(value.name ?? "").trim();
   if (!name || isExcludedRep(name)) return null;
-  if (value.role === "admin") return { name, role: "admin", rep: null };
+  if (value.role === "admin") return withDemoRep({ name, role: "admin", rep: null }, value);
   if (value.role !== "rep") return null;
   const rep = String(value.rep ?? "").trim();
   if (!rep || isExcludedRep(rep)) return null;
-  return { name, role: "rep", rep };
+  return withDemoRep({ name, role: "rep", rep }, value);
 }
 
 export function lookupClerkUser(email) {

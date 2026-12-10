@@ -16,8 +16,10 @@ test("build publishes the sign-in shell without sales data", async () => {
   const published = `${html}\n${client}`;
   assert.match(html, /SCOTTISH/);
   assert.match(html, /GROUP COMPANIES/);
-  assert.match(html, /id="name"/);
-  assert.match(html, /type="password"/);
+  assert.equal(html.includes('id="name"'), false);
+  assert.equal(html.includes('type="password"'), false);
+  assert.equal(html.includes("Use access code instead"), false);
+  assert.match(html, /id="viewSwitch"/);
   assert.match(favicon, /#1B2A4A/);
   assert.match(client, /No admin-approved commissions yet/);
   assert.match(client, /Pending admin approval/);
@@ -27,9 +29,12 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.equal(html.includes("Jenny (rep view)"), false);
   assert.equal(client.includes("Open commissions"), false);
   assert.equal(client.includes("Commission coming soon"), false);
-  assert.match(client, /\/api\/auth\/login/);
+  assert.equal(client.includes("/api/auth/login"), false);
+  assert.equal(client.includes("/api/auth/names"), false);
+  assert.match(client, /Sign-in is not configured/);
+  assert.match(client, /Admin view/);
+  assert.match(client, /Demo view \(/);
   assert.match(html, /\.gate\s*\{[^}]*overflow:\s*auto/);
-  assert.match(html, /Use access code instead/);
   assert.match(html, /id="clerkSignIn"/);
   assert.match(html, /This email isn't set up for the dashboard/);
   assert.match(client, /\/api\/auth\/clerk-config/);

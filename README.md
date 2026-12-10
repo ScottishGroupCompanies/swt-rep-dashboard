@@ -1,50 +1,26 @@
 # Scottish Group Companies rep dashboard
 
-Sales dashboards for **Scottish Window Tinting (SWT)**, **Scottish Stained Glass (SSG)**, and **Scottish Home Improvements (SHI)**. Each active rep signs in to their own sales. **Admin** is the login for every company. **Jenny** is a rep login. Approved commission rows show on each rep's Commissions tab, and the admin tab lists every rep. Rows that are not admin-approved are stored and listed as pending. They are not part of the approved totals.
+Sales dashboards for **Scottish Window Tinting (SWT)**, **Scottish Stained Glass (SSG)**, and **Scottish Home Improvements (SHI)**. Each active rep signs in to their own sales. Admins see every company. Jenny signs in as an admin and can switch to a demo view of her own sales. Approved commission rows show on each rep's Commissions tab, and the admin tab lists every rep. Rows that are not admin-approved are stored and listed as pending. They are not part of the approved totals.
 
 Real job files, rep codes, and sign-in codes are not part of this repository. The browser downloads no sales file until someone signs in, and the static site contains none.
 
 ## Sign-in
 
-The name list is `DASHBOARD_LOGINS`, a server environment variable. It is not written in the app. One login covers a person who sells for more than one company: the company switch then shows each company where that full name appears, including SHI. Reps only receive their own jobs. Inactive reps are not given logins by the generator below. They still appear on the admin leaderboard.
+Sign-in is Clerk email only. The browser loads Clerk when `GET /api/auth/clerk-config` returns a publishable key. If that key is missing, the page says sign-in is not configured. There is no name list and no access code.
 
-`HOO` is a non-person code. It never gets a login or a personal dashboard, even if a row marks it active and even if it is pasted into `DASHBOARD_LOGINS`. Its sales stay in the admin company totals and leaderboard. Add more non-person codes with `DASHBOARD_EXCLUDE_REPS` (comma-separated). That does not require an application change.
+`DASHBOARD_CLERK_USERS` is a JSON object keyed by email. Lookup is case-insensitive. Each value is `{ "name", "role", "rep" }`. `role` is `admin` or `rep`. A rep entry's `rep` is the Designer value from the sheet, matched across SWT, SSG, and SHI. An email that is not in the map can sign in to Clerk and then sees that the email is not set up. No dashboard data is returned.
+
+An admin entry may include `demoRep`. That person gets an **Admin view** / **Demo view** toggle. Demo view is the dashboard a rep with `rep` set to `demoRep` would see, including that rep's commissions. The choice is remembered in the browser. Anyone else sending `view=demo` is unchanged. Admins can still open one rep with `?rep=`.
+
+`HOO` is a non-person code. It never gets a personal dashboard, even if it is pasted into the allowlist. Its sales stay in the admin company totals and leaderboard. Add more non-person codes with `DASHBOARD_EXCLUDE_REPS` (comma-separated).
 
 Display names in the dashboard are the first name only (`Ada Example` is shown as Ada). Initials that are a single word stay as written.
 
 On the admin company view, pick two or more reps, then Year vs year, Month vs month, or Quarter vs quarter. Quarters are calendar quarters of Month Sold on that sheet tab. Check “Second period” to put the same reps side by side for another year, month, or quarter. Rep logins cannot request that comparison.
 
-The **Admin** login opens on **SGC**, the three companies together: 2025 versus 2026, a same-date year-to-date line, monthly and quarterly charts, 2026 mix, the top five reps, and the largest jobs. That view has no rep comparison and no recent-jobs list. A rep login never receives it. Jenny signs in as **Jenny** and sees only her own sales and commissions. Her sales totals use every job total on her commission sheet. Do not commit the login file.
+The admin view opens on **SGC**, the three companies together: 2025 versus 2026, a same-date year-to-date line, monthly and quarterly charts, 2026 mix, the top five reps, and the largest jobs. That view has no rep comparison and no recent-jobs list. A rep login never receives it. Jenny's demo view sees only her own sales and commissions. Her sales totals use every job total on her commission sheet.
 
-For the first setup, put `0000` in the gitignored login file for every person. Change one person's code later by editing that file and replacing the `DASHBOARD_LOGINS` value. No application change is required.
-
-```bash
-cp logins.example.json logins.local.json
-# edit codes, then:
-node scripts/hash-logins.mjs
-```
-
-Or build the list from a local `reps.json` (active people only, one login per person, `HOO` skipped):
-
-```bash
-LOGINS_CODE='0000' node scripts/hash-logins.mjs --from-reps /secure/reps.json --admin Admin
-```
-
-Paste the printed JSON into the `DASHBOARD_LOGINS` environment variable. `logins.local.json` is gitignored. The script prints hashes, not the codes.
-
-Login records look like:
-
-```json
-{
-  "Admin": { "role": "admin", "codeHash": "scrypt$…" },
-  "Jenny": { "role": "rep", "rep": "Jenny", "codeHash": "scrypt$…" },
-  "Ada": { "role": "rep", "rep": "Ada Example", "codeHash": "scrypt$…" }
-}
-```
-
-`rep` is the Designer value from the sheet, matched across SWT, SSG, and SHI. The dropdown label is the object key.
-
-Codes are checked with scrypt on the server. The session is an httpOnly signed cookie (`SESSION_SECRET`). Eight failed attempts from one address lock that address for 15 minutes.
+`DASHBOARD_LOGINS` is no longer read. Sign-out still clears any old `sgc_session` cookie.
 
 ## Sales files
 
@@ -154,8 +130,11 @@ Set these names on **Production** and **Preview**.
 | Name | Purpose |
 | --- | --- |
 | `BLOB_READ_WRITE_TOKEN` | Private Blob store connection |
-| `DASHBOARD_LOGINS` | Hashed sign-in records from `scripts/hash-logins.mjs` |
-| `SESSION_SECRET` | Signs the session cookie |
+| `CLERK_SECRET_KEY` | Verifies Clerk session tokens |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Public Clerk key. `CLERK_PUBLISHABLE_KEY` is the fallback |
+| `DASHBOARD_CLERK_USERS` | Email allowlist. Optional `demoRep` on an admin entry |
+| `DASHBOARD_LOGINS` | Unused. Left from the old access-code login |
+| `SESSION_SECRET` | Unused. Sign-out still clears an old `sgc_session` cookie |
 | `DATA_INGEST_TOKEN` | Bearer token for the hourly sales upload |
 | `COMMISSION_INGEST_TOKEN` | Bearer token for the commission upload |
 | `DASHBOARD_EXCLUDE_REPS` | Optional extra non-person codes, comma-separated |
@@ -163,7 +142,7 @@ Set these names on **Production** and **Preview**.
 
 In the Vercel dashboard, create a **private** Blob store and connect it to this project so `BLOB_READ_WRITE_TOKEN` is created. Add the other values as secrets. `DATA_STORE=memory` is for local tests only.
 
-The build does not need those variables. Sign-in and upload return 503 until they are set.
+The build does not need those variables. Upload returns 503 until its token is set. The login page says sign-in is not configured until the Clerk publishable key is set.
 
 ## Local
 

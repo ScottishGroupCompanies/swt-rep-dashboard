@@ -1,28 +1,50 @@
 import assert from "node:assert/strict";
 delete process.env.DASHBOARD_SWT_REPS;
 import { describe, test } from "node:test";
-import { hashCode } from "../src/auth.js";
 import { repKey } from "../src/reps.js";
 import { handle as dashboard } from "../api/data/dashboard.js";
-import { handle as login } from "../api/auth/login.js";
-import { handle as names } from "../api/auth/names.js";
+import { handle as session } from "../api/auth/session.js";
 import { handle as ingest } from "../api/ingest/data.js";
 import { handle as commission } from "../api/ingest/commission.js";
-import { resetRateLimit } from "../api/lib/ratelimit.js";
+import { setClerkDepsForTests } from "../api/lib/clerk.js";
 import { memoryCommission, readSnapshot, resetMemoryStore } from "../api/lib/store.js";
 
-const codeHash = hashCode("test-code");
-
 process.env.DATA_STORE = "memory";
-process.env.SESSION_SECRET = "test-session-secret";
 process.env.DATA_INGEST_TOKEN = "ingest-test-token";
 process.env.COMMISSION_INGEST_TOKEN = "commission-test-token";
-process.env.DASHBOARD_LOGINS = JSON.stringify({
-  Admin: { role: "admin", codeHash },
-  Jenny: { role: "rep", rep: "Jenny", codeHash },
-  Ada: { role: "rep", rep: "Ada Example", codeHash },
-  HOO: { role: "rep", rep: "HOO", codeHash },
+process.env.CLERK_SECRET_KEY = "test-clerk-secret";
+process.env.DASHBOARD_CLERK_USERS = JSON.stringify({
+  "ada@example.com": { name: "Ada", role: "rep", rep: "Ada Example" },
+  "jenny@example.com": { name: "Jenny", role: "rep", rep: "Jenny" },
+  "admin@example.com": { name: "Admin", role: "admin" },
+  "lead@example.com": { name: "Jenny", role: "admin", demoRep: "Jenny" },
+  "house@example.com": { name: "House", role: "rep", rep: "HOO" },
 });
+
+const emails = {
+  ada: "ada@example.com",
+  jenny: "jenny@example.com",
+  admin: "admin@example.com",
+  lead: "lead@example.com",
+  house: "house@example.com",
+};
+
+setClerkDepsForTests({
+  async verifyToken(token) {
+    if (!emails[token]) throw new Error("invalid");
+    return { sub: token };
+  },
+  async getUser(id) {
+    return {
+      primaryEmailAddressId: "idn_1",
+      emailAddresses: [{ id: "idn_1", emailAddress: emails[id], verification: { status: "verified" } }],
+    };
+  },
+});
+
+function as(who) {
+  return { authorization: `Bearer ${who}` };
+}
 
 function job(overrides = {}) {
   return {
@@ -91,12 +113,6 @@ function post(body, headers = {}, ip = "10.0.0.8") {
 describe("api", { concurrency: false }, () => {
 test.beforeEach(() => {
   resetMemoryStore();
-  resetRateLimit();
-});
-
-test("login names come from the env and skip non-person codes", async () => {
-  const response = await names({ method: "GET", headers: {} });
-  assert.deepEqual(response.body.names, ["Ada", "Admin", "Jenny"]);
 });
 
 test("a full upload replaces the snapshot once and a bad upload does not", async () => {
@@ -119,12 +135,9 @@ test("a full upload replaces the snapshot once and a bad upload does not", async
 
 test("reps only receive their own companies and HOO has no personal dashboard", async () => {
   await ingest(post(upload, { authorization: "Bearer ingest-test-token" }));
-  const adaLogin = await login(post({ name: "Ada", code: "test-code" }, {}, "10.1.0.1"));
-  assert.equal(adaLogin.status, 200);
-  const cookie = adaLogin.headers["Set-Cookie"];
   const ada = await dashboard({
     method: "GET",
-    headers: { cookie },
+    headers: as("ada"),
     url: "/api/data/dashboard?company=SSG",
   });
   assert.equal(ada.status, 200);
@@ -132,13 +145,17 @@ test("reps only receive their own companies and HOO has no personal dashboard", 
   assert.equal(JSON.stringify(ada.body).includes("HOO"), false);
   assert.equal(JSON.stringify(ada.body).includes("Ada Example"), false);
 
-  const hooLogin = await login(post({ name: "HOO", code: "test-code" }, {}, "10.1.0.2"));
-  assert.equal(hooLogin.status, 401);
+  const hoo = await dashboard({
+    method: "GET",
+    headers: as("house"),
+    url: "/api/data/dashboard?company=SSG",
+  });
+  assert.equal(hoo.status, 403);
+  assert.equal(hoo.body.clerk, "not_allowlisted");
 
-  const jenny = await login(post({ name: "Admin", code: "test-code" }, {}, "10.1.0.3"));
   const admin = await dashboard({
     method: "GET",
-    headers: { cookie: jenny.headers["Set-Cookie"] },
+    headers: as("admin"),
     url: "/api/data/dashboard?company=SSG&year=2026",
   });
   assert.equal(admin.body.kpis.sales, 95);
@@ -147,20 +164,18 @@ test("reps only receive their own companies and HOO has no personal dashboard", 
 
 test("a rep cannot request another rep's comparison", async () => {
   await ingest(post(upload, { authorization: "Bearer ingest-test-token" }));
-  const adaLogin = await login(post({ name: "Ada", code: "test-code" }, {}, "10.2.0.2"));
   const denied = await dashboard({
     method: "GET",
-    headers: { cookie: adaLogin.headers["Set-Cookie"] },
+    headers: as("ada"),
     url: `/api/data/dashboard?company=SSG&compare=month&year=2026&month=3&reps=${repKey("HOO")},${repKey("Ada Example")}`,
   });
   assert.equal(denied.status, 403);
   assert.equal(JSON.stringify(denied.body).includes("repCompare"), false);
   assert.equal(JSON.stringify(denied.body).includes("70"), false);
 
-  const jenny = await login(post({ name: "Admin", code: "test-code" }, {}, "10.2.0.3"));
   const admin = await dashboard({
     method: "GET",
-    headers: { cookie: jenny.headers["Set-Cookie"] },
+    headers: as("admin"),
     url: `/api/data/dashboard?company=SSG&compare=quarter&year=2026&quarter=1&reps=${repKey("HOO")},${repKey("Ada Example")}`,
   });
   assert.equal(admin.status, 200);
@@ -171,15 +186,6 @@ test("a rep cannot request another rep's comparison", async () => {
       ["Ada", 0, 0],
     ],
   );
-});
-
-test("failed codes are rate limited", async () => {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const response = await login(post({ name: "Ada", code: "wrong" }, {}, "10.9.0.9"));
-    assert.equal(response.status, 401);
-  }
-  const blocked = await login(post({ name: "Ada", code: "test-code" }, {}, "10.9.0.9"));
-  assert.equal(blocked.status, 429);
 });
 
 const COMMISSION_HEADERS = [
@@ -248,10 +254,9 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
   assert.equal(ben.status, 200);
   assert.equal(ben.body.counts.stored_reps, 2);
 
-  const adaLogin = await login(post({ name: "Ada", code: "test-code" }, {}, "10.4.0.1"));
   const adaDash = await dashboard({
     method: "GET",
-    headers: { cookie: adaLogin.headers["Set-Cookie"] },
+    headers: as("ada"),
     url: "/api/data/dashboard?company=SWT&rep=jenny",
   });
   assert.equal(adaDash.body.commission.scope, "rep");
@@ -279,10 +284,9 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
   assert.equal(jennySheet.status, 200);
   assert.equal(jennySheet.body.counts.stored_reps, 3);
 
-  const jennyLogin = await login(post({ name: "Jenny", code: "test-code" }, {}, "10.4.0.8"));
   const jennyDash = await dashboard({
     method: "GET",
-    headers: { cookie: jennyLogin.headers["Set-Cookie"] },
+    headers: as("jenny"),
     url: "/api/data/dashboard?company=SWT",
   });
   assert.equal(jennyDash.body.role, "rep");
@@ -300,15 +304,14 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
   assert.equal(JSON.stringify(jennyDash.body).includes("Pinetree Sample"), false);
   const combined = await dashboard({
     method: "GET",
-    headers: { cookie: jennyLogin.headers["Set-Cookie"] },
+    headers: as("jenny"),
     url: "/api/data/dashboard?company=SGC",
   });
   assert.equal(combined.status, 403);
 
-  const jenny = await login(post({ name: "Admin", code: "test-code" }, {}, "10.4.0.4"));
   const admin = await dashboard({
     method: "GET",
-    headers: { cookie: jenny.headers["Set-Cookie"] },
+    headers: as("admin"),
     url: "/api/data/dashboard?company=SWT",
   });
   assert.equal(admin.body.commission.scope, "all");
@@ -325,7 +328,7 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
   const adaKey = admin.body.leaderboard.find((row) => row.name === "Ada").repKey;
   const drilled = await dashboard({
     method: "GET",
-    headers: { cookie: jenny.headers["Set-Cookie"] },
+    headers: as("admin"),
     url: `/api/data/dashboard?company=SWT&rep=${adaKey}`,
   });
   assert.equal(drilled.body.commission.scope, "rep");
@@ -348,5 +351,64 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
   assert.equal(JSON.stringify(memoryCommission()).includes("Pinetree Sample"), false);
   assert.equal(JSON.stringify(memoryCommission()).includes("Hidden Sample"), true);
   assert.equal(JSON.stringify(memoryCommission()).includes("Waiting Sample"), true);
+});
+
+test("demo view matches that rep and is ignored without demoRep", async () => {
+  await ingest(post(upload, { authorization: "Bearer ingest-test-token" }));
+  const jenny = await commission(
+    post(
+      commissionRep("Jenny", [
+        commissionSheet("swt", "SWT 2026", [
+          ["Jenny Sample", "", "J-10", "", "", "", "CO", "3/2/2026", 100, 30, 20, "TRUE", "", 10, "FALSE", "", 0, "", "", "TRUE", "", "TRUE"],
+        ]),
+      ]),
+      { authorization: "Bearer commission-test-token" },
+    ),
+  );
+  assert.equal(jenny.status, 200);
+
+  const asRep = await dashboard({
+    method: "GET",
+    headers: as("jenny"),
+    url: "/api/data/dashboard?company=SWT",
+  });
+  const asDemo = await dashboard({
+    method: "GET",
+    headers: as("lead"),
+    url: "/api/data/dashboard?company=SWT&view=demo",
+  });
+  assert.equal(asDemo.status, 200);
+  assert.equal(asDemo.body.role, "rep");
+  assert.equal(asDemo.body.demoRep, "Jenny");
+  assert.equal(asDemo.body.commission.scope, "rep");
+  const { demoRep: shown, ...demoBody } = asDemo.body;
+  assert.equal(shown, "Jenny");
+  assert.deepEqual(demoBody, asRep.body);
+
+  const adminView = await dashboard({
+    method: "GET",
+    headers: as("lead"),
+    url: "/api/data/dashboard?company=SWT",
+  });
+  assert.equal(adminView.body.role, "admin");
+  assert.equal(adminView.body.demoRep, "Jenny");
+  assert.equal(adminView.body.commission.scope, "all");
+  assert.ok(adminView.body.kpis.sales > asDemo.body.kpis.sales);
+
+  const ignored = await dashboard({
+    method: "GET",
+    headers: as("admin"),
+    url: "/api/data/dashboard?company=SWT&view=demo",
+  });
+  assert.equal(ignored.body.role, "admin");
+  assert.equal(ignored.body.demoRep, undefined);
+  assert.equal(ignored.body.commission.scope, "all");
+  assert.equal(ignored.body.kpis.sales, adminView.body.kpis.sales);
+
+  const leadSession = await session({ method: "GET", headers: as("lead") });
+  assert.deepEqual(leadSession.body, { name: "Jenny", role: "admin", method: "clerk", demoRep: "Jenny" });
+  const adaSession = await session({ method: "GET", headers: as("ada") });
+  assert.equal(adaSession.body.demoRep, undefined);
+  assert.equal(adaSession.body.role, "rep");
 });
 });

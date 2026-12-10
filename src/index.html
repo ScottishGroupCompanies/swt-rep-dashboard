@@ -49,28 +49,16 @@
     .brand-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; min-width: 0; }
     .gate-card > h1 { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; font-size: 2rem; margin: 0 0 6px; }
     .gate-intro { color: rgba(255,255,255,.72); margin: 0 0 18px; font-size: .95rem; }
-    .field { text-align: left; margin-bottom: 12px; }
-    .field span { display: block; font-size: .78rem; font-weight: 600; margin-bottom: 6px; color: rgba(255,255,255,.8); }
-    .field select, .field input {
-      width: 100%; padding: 12px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.2);
-      background: rgba(0,0,0,.25); color: #fff; font: inherit;
-    }
-    .field select option { color: #1B2A4A; }
-    #signIn button, #clerkSignOut {
+    #clerkSignOut {
       width: 100%; margin-top: 8px; padding: 14px 16px; border: 0; border-radius: 12px;
       background: #fff; color: var(--navy); font-weight: 600; font-size: 1rem; cursor: pointer;
     }
-    .gate-error { color: #fecaca; min-height: 1.2em; font-size: .85rem; margin-top: 10px; }
+    .gate-error { color: #fecaca; min-height: 1.2em; font-size: .95rem; margin: 8px 0 0; }
+    .gate-error[hidden] { display: none; }
     #clerkSignIn { margin: 0 auto 8px; text-align: initial; }
     #clerkSignIn:empty, #clerkSignIn[hidden] { display: none; margin: 0; }
     .clerk-denied { color: #fecaca; margin: 8px 0 0; font-size: .95rem; }
     .clerk-denied[hidden], #clerkSignOut[hidden] { display: none; }
-    .gate-or {
-      display: flex; align-items: center; gap: 10px; margin: 18px 0 14px;
-      color: rgba(255,255,255,.62); font-size: .78rem; font-weight: 600; letter-spacing: .04em;
-    }
-    .gate-or::before, .gate-or::after { content: ""; flex: 1; height: 1px; background: rgba(255,255,255,.18); }
-    .gate-or[hidden] { display: none; }
     .app { display: none; max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
     .app.visible { display: block; }
     header.top { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; margin-bottom: 18px; }
@@ -78,6 +66,7 @@
     .sub { color: var(--muted); margin: 6px 0 0; font-size: .95rem; }
     .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .switch { display: flex; flex-wrap: wrap; gap: 8px; }
+    #viewSwitch[hidden] { display: none; }
     .switch button, .filters button, .back-link, .compare-toolbar button, .card button:not(.name-button), table.jobs button {
       appearance: none;
       border: 1px solid var(--line);
@@ -95,7 +84,7 @@
       border-color: var(--navy);
       background: #e8eef6;
     }
-    .switch button:focus-visible, .filters button:focus-visible, .back-link:focus-visible, .compare-toolbar button:focus-visible, .card button:not(.name-button):focus-visible, table.jobs button:focus-visible, #signIn button:focus-visible, #clerkSignOut:focus-visible {
+    .switch button:focus-visible, .filters button:focus-visible, .back-link:focus-visible, .compare-toolbar button:focus-visible, .card button:not(.name-button):focus-visible, table.jobs button:focus-visible, #clerkSignOut:focus-visible {
       outline: 2px solid var(--navy);
       outline-offset: 2px;
     }
@@ -214,13 +203,7 @@
       <div id="clerkSignIn"></div>
       <p class="clerk-denied" id="clerkDenied" hidden role="alert">This email isn't set up for the dashboard.</p>
       <button type="button" id="clerkSignOut" hidden>Sign out</button>
-      <div class="gate-or" id="codeOption" hidden>Use access code instead</div>
-      <form id="signIn">
-        <label class="field"><span>Name</span><select id="name" name="name" required><option value="">Loading names…</option></select></label>
-        <label class="field"><span>Code</span><input id="code" name="code" type="password" autocomplete="current-password" required /></label>
-        <button type="submit" id="signInBtn">Sign in</button>
-        <div class="gate-error" id="gateError" role="alert"></div>
-      </form>
+      <p class="gate-error" id="gateError" role="alert" hidden></p>
     </div>
   </div>
 
@@ -244,6 +227,7 @@
         </div>
       </div>
       <div class="filters">
+        <div class="switch" id="viewSwitch" role="group" aria-label="View" hidden></div>
         <div class="switch" id="sectionSwitch" role="group" aria-label="Section"></div>
         <div class="switch" id="companySwitch" role="group" aria-label="Company"></div>
         <label>Sheet year <select id="yearSelect"></select></label>
