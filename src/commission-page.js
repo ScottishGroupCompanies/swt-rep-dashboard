@@ -1,4 +1,5 @@
 import { monthCommission, monthOptions } from "./commission-months.js";
+import { isSectionOpen, LIST_LIMITS, listFooter, readListVisible } from "./dashboard.js";
 import { formatPayoutDate, groupPayouts, totalsFromPublic } from "./payouts.js";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -97,12 +98,15 @@ function payoutCell(amount, status, date) {
   return `<div class="payout-cell"><div class="money payout-amount">${money.format(amount || 0)}</div><div class="payout-status ${kind}">${esc(payoutLabel(status, date))}</div></div>`;
 }
 
-function commissionTable(rows) {
+function commissionTable(rows, listId) {
   if (!rows.length) return `<p class="notice">No admin-approved rows.</p>`;
-  return `<div class="scroll"><table class="jobs"><thead><tr>
+  const limit = LIST_LIMITS.rows;
+  const visible = readListVisible(listId, rows.length, limit);
+  return `<div class="list-block" data-list-root="${esc(listId)}"><div class="scroll"><table class="jobs"><thead><tr>
     <th>Year</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th>
     <th>1st commission</th><th>2nd commission</th><th>Validated</th><th>Notes</th>
   </tr></thead><tbody>${rows
+    .slice(0, visible)
     .map(
       (row) => `<tr>
         <td>${esc(row.year || "—")}</td>
@@ -117,7 +121,7 @@ function commissionTable(rows) {
         <td>${esc(row.notes || "")}</td>
       </tr>`,
     )
-    .join("")}</tbody></table></div>`;
+    .join("")}</tbody></table></div>${listFooter({ id: listId, total: rows.length, limit, noun: "rows" })}</div>`;
 }
 
 function commissionKpis(totals) {
@@ -142,15 +146,16 @@ function commissionCaption(totals) {
 function commissionCompany(title, block, scope) {
   const data = block || { totals: { approved: 0, paid: 0, scheduled: 0, unpaid: 0, count: 0 }, rows: [], reps: [] };
   const groups = scope === "all" ? data.reps || [] : [];
+  const slug = /glass/i.test(title) ? "ssg" : "swt";
   const body = scope === "all"
     ? groups.length
       ? groups
           .map(
-            (group) => `<h3>${esc(group.name)}</h3><p class="caption">${commissionCaption(group.totals)}</p>${commissionTable(group.rows || [])}`,
+            (group, index) => `<h3>${esc(group.name)}</h3><p class="caption">${commissionCaption(group.totals)}</p>${commissionTable(group.rows || [], `approved-${slug}-${index}`)}`,
           )
           .join("")
       : `<p class="notice">No admin-approved rows.</p>`
-    : commissionTable(data.rows || []);
+    : commissionTable(data.rows || [], `approved-${slug}`);
   return `<section class="card"><h2>${esc(title)}</h2>
     <p class="caption">${commissionCaption(data.totals)}</p>
     ${body}
@@ -175,25 +180,30 @@ function payoutList(group) {
   return `<ul class="payout-list">${(group.payouts || []).map(payoutLine).join("")}</ul>`;
 }
 
+function paydayBlock(groups, id, limit, mode) {
+  const visible = readListVisible(id, groups.length, limit);
+  const items = groups
+    .slice(0, visible)
+    .map((group) =>
+      id === "payout-past"
+        ? `<details class="payday past"><summary class="payday-head">${paydayBadge(group)}</summary>${payoutList(group)}</details>`
+        : `<article class="payday upcoming"><div class="payday-head">${paydayBadge(group)}</div>${payoutList(group)}</article>`,
+    )
+    .join("");
+  return `<div class="payday-group" data-list-root="${esc(id)}">${items}${listFooter({ id, total: groups.length, limit, noun: "paydays", mode })}</div>`;
+}
+
 function scheduleCard(schedule) {
   const upcoming = schedule?.upcoming || [];
   const past = schedule?.past || [];
   const coming = upcoming.length
-    ? upcoming
-        .map(
-          (group) => `<article class="payday upcoming"><div class="payday-head">${paydayBadge(group)}</div>${payoutList(group)}</article>`,
-        )
-        .join("")
+    ? paydayBlock(upcoming, "payout-upcoming", LIST_LIMITS.upcoming, "more")
     : `<p class="notice">No upcoming payout dates.</p>`;
   const history = past.length
-    ? past
-        .map(
-          (group) => `<details class="payday past"><summary class="payday-head">${paydayBadge(group)}</summary>${payoutList(group)}</details>`,
-        )
-        .join("")
+    ? paydayBlock(past, "payout-past", LIST_LIMITS.past, "older")
     : `<p class="notice">No paid payout dates yet.</p>`;
   return `<section class="card payout-card" id="payoutSchedule"><h2>Payout Schedule &amp; History</h2>
-    <p class="caption">Every approved payday. Upcoming dates are first. Open a paid date to see each job.</p>
+    <p class="caption">Every approved payday. Upcoming dates are first. The latest paid dates are shown below. Open a paid date to see each job.</p>
     ${coming}
     ${history}
   </section>`;
@@ -202,14 +212,25 @@ function scheduleCard(schedule) {
 function pendingCard(commission) {
   const pending = commission.pending || { count: 0, totalComm: 0, jobTotal: 0, rows: [] };
   const showRep = commission.scope === "all";
-  const count = pending.count || 0;
+  const rows = pending.rows || [];
+  const count = rows.length || pending.count || 0;
   const caption = count
     ? `${count} row${count === 1 ? "" : "s"} · ${money.format(pending.totalComm || 0)} total comm · ${money.format(pending.jobTotal || 0)} job total · not included in the approved totals`
     : "No rows are waiting for admin approval.";
-  const table = count
-    ? `<div class="scroll"><table class="jobs"><thead><tr>
+  const open = count > 0 && isSectionOpen("pending", count);
+  const toggle = count
+    ? `<button type="button" class="section-toggle" data-collapse="pending" aria-expanded="${open ? "true" : "false"}">${open ? "Hide" : "Show"}</button>`
+    : "";
+  const head = `<div class="section-head"><h2>Pending admin approval${count ? ` (${count})` : ""}</h2>${toggle}</div>`;
+  if (!count) return `<section class="card" id="pendingApproval">${head}<p class="notice">${caption}</p></section>`;
+  if (!open) return `<section class="card collapsed" id="pendingApproval">${head}<p class="caption">${caption}</p></section>`;
+  const limit = LIST_LIMITS.rows;
+  const id = "pending-rows";
+  const visible = readListVisible(id, count, limit);
+  const table = `<div class="list-block" data-list-root="${id}"><div class="scroll"><table class="jobs"><thead><tr>
         ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th><th>Validated</th>
-      </tr></thead><tbody>${(pending.rows || [])
+      </tr></thead><tbody>${rows
+        .slice(0, visible)
         .map(
           (row) => `<tr>
             ${showRep ? `<td>${esc(row.name || "")}</td>` : ""}
@@ -222,11 +243,8 @@ function pendingCard(commission) {
             <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>
           </tr>`,
         )
-        .join("")}</tbody></table></div>`
-    : `<p class="notice">${caption}</p>`;
-  return `<section class="card" id="pendingApproval"><h2>Pending admin approval</h2>
-    ${count ? `<p class="caption">${caption}</p>${table}` : table}
-  </section>`;
+        .join("")}</tbody></table></div>${listFooter({ id, total: count, limit, noun: "rows" })}</div>`;
+  return `<section class="card" id="pendingApproval">${head}<p class="caption">${caption}</p>${table}</section>`;
 }
 
 function monthJobRows(summary, showRep) {

@@ -13,6 +13,21 @@ let current = null;
 let charts = [];
 let requestId = 0;
 let rendering = false;
+let jobQuery = "";
+const painters = new Map();
+
+export const LIST_LIMITS = {
+  jobs: 15,
+  reps: 15,
+  rows: 10,
+  upcoming: 5,
+  past: 3,
+  step: 25,
+  pendingCollapseAfter: 10,
+};
+
+const listCounts = new Map();
+const openSections = new Map();
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
@@ -22,6 +37,87 @@ function esc(value) {
     '"': "&quot;",
     "'": "&#39;",
   }[ch]));
+}
+
+export function resetListLimits() {
+  listCounts.clear();
+  openSections.clear();
+}
+
+export function resetListLimit(id) {
+  listCounts.delete(id);
+}
+
+export function readListVisible(id, total, limit) {
+  const cap = Math.max(0, Number(total) || 0);
+  const compact = Math.max(0, Number(limit) || 0);
+  const stored = listCounts.get(id);
+  if (!Number.isFinite(stored) || stored < compact) return Math.min(compact, cap);
+  return Math.min(stored, cap);
+}
+
+export function applyListAction(id, action, total, limit, step = LIST_LIMITS.step) {
+  const cap = Math.max(0, Number(total) || 0);
+  const compact = Math.max(0, Number(limit) || 0);
+  const size = Math.max(1, Number(step) || LIST_LIMITS.step);
+  const shown = readListVisible(id, cap, compact);
+  let next = shown;
+  if (action === "more") next = Math.min(cap, shown + size);
+  else if (action === "all") next = cap;
+  else if (action === "less") next = Math.min(compact, cap);
+  listCounts.set(id, next);
+  return next;
+}
+
+export function isSectionOpen(id, count, collapseAfter = LIST_LIMITS.pendingCollapseAfter) {
+  if (openSections.has(id)) return openSections.get(id) === true;
+  return (Number(count) || 0) <= collapseAfter;
+}
+
+export function setSectionOpen(id, open) {
+  openSections.set(id, Boolean(open));
+}
+
+function listNoun(noun, total) {
+  const name = String(noun || "rows");
+  if (total === 1 && name.endsWith("s")) return name.slice(0, -1);
+  return name;
+}
+
+export function listFooter({ id, total, limit, step = LIST_LIMITS.step, noun = "rows", mode = "standard" }) {
+  const cap = Math.max(0, Number(total) || 0);
+  const compact = Math.max(0, Number(limit) || 0);
+  if (cap <= compact) return "";
+  const shown = readListVisible(id, cap, compact);
+  const remaining = cap - shown;
+  const size = Math.max(1, Number(step) || LIST_LIMITS.step);
+  const buttons = [];
+  if (mode === "older") {
+    if (remaining > 0) buttons.push({ action: "all", label: `Show older paydays (${remaining} more)` });
+    if (shown > compact) buttons.push({ action: "less", label: "Show less" });
+  } else if (mode === "more") {
+    if (remaining > 0) buttons.push({ action: "all", label: "Show more" });
+    if (shown > compact) buttons.push({ action: "less", label: "Show less" });
+  } else {
+    if (remaining > 0) {
+      buttons.push({
+        action: "more",
+        label: remaining <= size ? `Show remaining ${remaining}` : `Show ${size} more`,
+      });
+    }
+    if (remaining > size) buttons.push({ action: "all", label: `Show all (${cap})` });
+    if (shown > compact) buttons.push({ action: "less", label: "Show less" });
+  }
+  const status = `Showing ${shown} of ${cap} ${listNoun(noun, cap)}`;
+  const actions = buttons
+    .map((button) => `<button type="button" data-list-action="${esc(button.action)}">${esc(button.label)}</button>`)
+    .join("");
+  return `<div class="list-footer" data-list-id="${esc(id)}" data-list-total="${cap}" data-list-limit="${compact}" data-list-step="${size}"><span class="list-status" role="status">${esc(status)}</span><div class="list-actions">${actions}</div></div>`;
+}
+
+function resetPageLists() {
+  resetListLimits();
+  jobQuery = "";
 }
 
 function formatCompact(value) {
@@ -148,6 +244,7 @@ async function load() {
   current = body;
   if (body.company) view.company = body.company;
   if (body.year) view.year = body.year;
+  resetPageLists();
   render(body);
 }
 
@@ -160,6 +257,36 @@ function bars(rows) {
       return `<div class="state-row"><span>${esc(row.name)}</span><div class="bar"><div class="fill" style="width:${width}%"></div></div><span class="money">${money.format(row.sales)}</span></div>`;
     })
     .join("")}</div>`;
+}
+
+function sheetJobs(data) {
+  const year = String(data?.year || "");
+  const fromSheet = (data?.jobs || []).filter((job) => !year || String(job.year || "") === year);
+  const source = fromSheet.length ? fromSheet : data?.recent || [];
+  return source.slice().sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(a.name || "").localeCompare(String(b.name || "")));
+}
+
+function filteredSheetJobs(data) {
+  const jobs = sheetJobs(data);
+  const query = jobQuery.trim().toLowerCase();
+  if (!query) return jobs;
+  return jobs.filter((job) =>
+    [job.date, job.month, job.name, job.quote, job.rep, job.state, job.type, job.status, job.location]
+      .join("\n")
+      .toLowerCase()
+      .includes(query),
+  );
+}
+
+function salesJobsBlock(data) {
+  const jobs = filteredSheetJobs(data);
+  const limit = LIST_LIMITS.jobs;
+  const id = "sales-jobs";
+  const visible = readListVisible(id, jobs.length, limit);
+  const body = jobs.length
+    ? jobRows(jobs.slice(0, visible))
+    : `<tr><td colspan="7">${jobQuery.trim() ? "No jobs match this search." : "No jobs on this sheet year."}</td></tr>`;
+  return `<div class="scroll"><table class="jobs"><thead><tr><th>Date sold</th><th>Month sold</th><th>Job</th><th>${data.role === "admin" ? "Rep" : ""}</th><th>State</th><th>Type</th><th>Amount</th></tr></thead><tbody>${body}</tbody></table></div>${listFooter({ id, total: jobs.length, limit, noun: "jobs" })}`;
 }
 
 function jobRows(jobs) {
@@ -183,25 +310,32 @@ function jobRows(jobs) {
     .join("");
 }
 
+function leaderboardTable(rows) {
+  const limit = LIST_LIMITS.reps;
+  const id = "leaderboard";
+  const visible = readListVisible(id, rows.length, limit);
+  const body = rows
+    .slice(0, visible)
+    .map((row) => {
+      const flag = !row.active ? `<span class="pill warn">Inactive</span>` : !row.login ? `<span class="pill muted">No login</span>` : "";
+      const name = row.house
+        ? esc(row.name)
+        : `<button type="button" class="name-button" data-rep="${esc(row.repKey)}">${esc(row.name)}</button>`;
+      const open = row.house ? "" : `<button type="button" data-rep="${esc(row.repKey)}">Open</button>`;
+      return `<tr><td>${name} ${flag}</td><td class="money">${money.format(row.sales)}</td><td>${row.jobs}</td><td>${open}</td></tr>`;
+    })
+    .join("");
+  return `<div class="scroll"><table class="jobs"><thead><tr><th>Rep</th><th>Sales</th><th>Jobs</th><th></th></tr></thead><tbody>${body}</tbody></table></div>${listFooter({ id, total: rows.length, limit, noun: "reps" })}`;
+}
+
 function leaderboardHtml(rows, years) {
   const yearOptions = (years || []).map((year) => `<option value="${esc(year)}">${esc(year)}</option>`).join("");
   const monthOptions = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     .map((name, index) => `<option value="${index + 1}">${name}</option>`)
     .join("");
   const quarterOptions = [1, 2, 3, 4].map((quarter) => `<option value="${quarter}">Q${quarter}</option>`).join("");
-  return `<section class="card"><h2>Leaderboard</h2><p class="caption">Everyone on this company sheet, including inactive reps and codes with no login. Names are first names.</p>
-    <div class="scroll"><table class="jobs"><thead><tr><th>Rep</th><th>Sales</th><th>Jobs</th><th></th></tr></thead><tbody>
-    ${rows
-      .map((row) => {
-        const flag = !row.active ? `<span class="pill warn">Inactive</span>` : !row.login ? `<span class="pill muted">No login</span>` : "";
-        const name = row.house
-          ? esc(row.name)
-          : `<button type="button" class="name-button" data-rep="${esc(row.repKey)}">${esc(row.name)}</button>`;
-        const open = row.house ? "" : `<button type="button" data-rep="${esc(row.repKey)}">Open</button>`;
-        return `<tr><td>${name} ${flag}</td><td class="money">${money.format(row.sales)}</td><td>${row.jobs}</td><td>${open}</td></tr>`;
-      })
-      .join("")}
-    </tbody></table></div>
+  return `<section class="card" id="leaderboardCard"><h2>Leaderboard</h2><p class="caption">Everyone on this company sheet, including inactive reps and codes with no login. Names are first names.</p>
+    <div data-list-root="leaderboard">${leaderboardTable(rows)}</div>
     <h2 style="margin-top:18px">Compare reps</h2>
     <p class="caption">Pick two or more reps in this company. Compare a full sheet year, one Month Sold, or a calendar quarter. Add a second period to see the same reps side by side.</p>
     <div class="rep-picker" id="repPicker">${rows
@@ -534,6 +668,7 @@ function refreshCareer(data) {
 function render(data) {
   rendering = true;
   try {
+  painters.clear();
   clearCharts();
   updateViewToggle(data.demoRep || "");
   const onCommissions = data.commission?.status === "ready" && view.section === "commissions";
@@ -607,9 +742,12 @@ function render(data) {
     ${data.yoyMonths ? `<section class="card"><h2>Year over year</h2><p class="caption">Sheet ${esc(data.year)} against sheet ${esc(kpis.priorYear)}, matched on calendar month.</p><div class="chart-wrap"><canvas id="yoyChart"></canvas></div></section>` : ""}
     ${compareHtml(compareMonths)}
     ${data.leaderboard ? leaderboardHtml(data.leaderboard, yearsInJobs(data.jobs).length ? yearsInJobs(data.jobs) : data.years) : ""}
-    <section class="card"><h2>Recent jobs</h2><p class="caption">Latest dates on this sheet year.</p>
-      <div class="scroll"><table class="jobs"><thead><tr><th>Date sold</th><th>Month sold</th><th>Job</th><th>${data.role === "admin" ? "Rep" : ""}</th><th>State</th><th>Type</th><th>Amount</th></tr></thead><tbody>${jobRows(data.recent || [])}</tbody></table></div>
+    <section class="card" id="allJobs"><h2>All jobs</h2><p class="caption">Every job on this sheet year, newest first.</p>
+      <label class="job-search">Search <input id="jobSearch" type="search" value="${esc(jobQuery)}" placeholder="Job, rep, state, type" autocomplete="off" /></label>
+      <div data-list-root="sales-jobs">${salesJobsBlock(data)}</div>
     </section>`;
+  painters.set("sales-jobs", () => salesJobsBlock(data));
+  if (data.leaderboard) painters.set("leaderboard", () => leaderboardTable(data.leaderboard));
 
   const latest = monthKeys[monthKeys.length - 1];
   const previous = monthKeys[monthKeys.length - 2];
@@ -1124,7 +1262,52 @@ async function signOut() {
   }
 }
 
+function listRoot(id) {
+  return document.querySelector(`[data-list-root="${id}"]`);
+}
+
+function refreshCommission() {
+  if (!current || view.section !== "commissions" || current.commission?.status !== "ready") return;
+  const y = window.scrollY;
+  rendering = true;
+  try {
+    document.getElementById("dash").innerHTML = commissionPage(current);
+  } finally {
+    rendering = false;
+  }
+  window.scrollTo(0, y);
+}
+
+function refreshOpenList(id) {
+  const paint = painters.get(id);
+  const root = listRoot(id);
+  if (paint && root) {
+    root.innerHTML = paint();
+    return;
+  }
+  refreshCommission();
+}
+
+function handleListClick(event) {
+  const collapse = event.target.closest("[data-collapse]");
+  if (collapse) {
+    setSectionOpen(collapse.dataset.collapse, collapse.getAttribute("aria-expanded") !== "true");
+    refreshCommission();
+    return true;
+  }
+  const button = event.target.closest("[data-list-action]");
+  if (!button) return false;
+  const footer = button.closest("[data-list-id]");
+  if (!footer) return false;
+  const id = footer.dataset.listId;
+  applyListAction(id, button.dataset.listAction, Number(footer.dataset.listTotal), Number(footer.dataset.listLimit), Number(footer.dataset.listStep));
+  refreshOpenList(id);
+  return true;
+}
+
+if (typeof document !== "undefined") {
 document.body.addEventListener("click", (event) => {
+  if (handleListClick(event)) return;
   const dashboardView = event.target.closest("[data-dashboard-view]");
   if (dashboardView && demoRep) {
     const next = dashboardView.dataset.dashboardView === "demo" ? "demo" : "admin";
@@ -1177,8 +1360,16 @@ document.body.addEventListener("click", (event) => {
   if (event.target.dataset.preset) applyPreset(event.target.dataset.preset);
 });
 
+document.body.addEventListener("input", (event) => {
+  if (rendering || event.target.id !== "jobSearch") return;
+  jobQuery = event.target.value;
+  resetListLimit("sales-jobs");
+  refreshOpenList("sales-jobs");
+});
+
 document.body.addEventListener("change", (event) => {
   if ((event.target.id === "commissionMonth" || event.target.id === "commissionYear") && !rendering && current) {
+    resetPageLists();
     if (event.target.id === "commissionMonth") view.commissionMonth = event.target.value;
     if (event.target.id === "commissionYear") view.commissionYear = event.target.value;
     render(current);
@@ -1198,5 +1389,6 @@ document.body.addEventListener("change", (event) => {
   if (event.target.closest?.("[data-versus]")) renderRepCompare();
 });
 
-showGate();
-setupClerk();
+  showGate();
+  setupClerk();
+}

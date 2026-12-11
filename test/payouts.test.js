@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { commissionView, mergeCommissionSnapshots, prepareCommissionSnapshot } from "../src/approved-commissions.js";
 import { renderCommissionPage } from "../src/commission-page.js";
+import { applyListAction, resetListLimits } from "../src/dashboard.js";
 import { denverToday, formatPayoutDate, payoutState } from "../src/payouts.js";
 import { buildDashboard } from "../src/view.js";
 
@@ -357,6 +358,7 @@ test("Jenny's demo view covers 2025 and 2026 sales, the career chart, and commis
   assert.equal(open.firstPaidDate, null);
   assert.equal(open.secondPaidDate, null);
 
+  resetListLimits();
   const page = renderCommissionPage(commission, { year: "all", month: "2026-03", now: new Date(2026, 11, 11) });
   assert.match(page.html, /Approved Commission/);
   assert.match(page.html, /Paid Out/);
@@ -368,9 +370,15 @@ test("Jenny's demo view covers 2025 and 2026 sales, the career chart, and commis
   assert.match(page.html, /Upcoming · 01\/01\/2027 — \$4,000\.00 \(5 payouts\)/);
   assert.match(page.html, /Paid · 11\/20\/2026 — \$21,000\.00 \(15 payouts\)/);
   assert.match(page.html, /<details class="payday past">/);
-  assert.match(page.html, /Scheduled 12\/18\/2026/);
+  assert.equal(page.html.includes("Scheduled 12/18/2026"), false);
   assert.match(page.html, /Paid 11\/20\/2026/);
   assert.match(page.html, /Unpaid · Date TBD/);
+  assert.match(page.html, /Showing 10 of 45 rows/);
+  assert.match(page.html, /Show 25 more/);
+  assert.match(page.html, /Show all \(45\)/);
+  assert.match(page.html, /Pending admin approval \(3\)/);
+  assert.match(page.html, /aria-expanded="true"/);
+  assert.equal(page.html.includes("Show older paydays"), false);
   assert.match(page.html, /All years/);
   assert.match(page.html, /<option value="2026"/);
   assert.match(page.html, /<option value="2025"/);
@@ -378,6 +386,7 @@ test("Jenny's demo view covers 2025 and 2026 sales, the career chart, and commis
   assert.match(page.html, /Pending 2026 26/);
   assert.equal(page.years.join(","), "2026,2025");
 
+  resetListLimits();
   const year2026 = renderCommissionPage(commission, { year: "2026", now: new Date(2026, 11, 11) });
   assert.equal(year2026.year, "2026");
   assert.equal(year2026.html.includes("06/15/2025"), false);
@@ -386,6 +395,7 @@ test("Jenny's demo view covers 2025 and 2026 sales, the career chart, and commis
   assert.equal(year2026.html.includes('value="2025-06"'), false);
   assert.match(year2026.html, /Pending 2026 26/);
 
+  resetListLimits();
   const year2025 = renderCommissionPage(commission, { year: "2025", now: new Date(2026, 11, 11) });
   assert.equal(year2025.year, "2025");
   assert.equal(year2025.html.includes("12/18/2026"), false);
@@ -393,4 +403,11 @@ test("Jenny's demo view covers 2025 and 2026 sales, the career chart, and commis
   assert.match(year2025.html, /Paid · 06\/15\/2025 — \$20,000\.00 \(20 payouts\)/);
   assert.match(year2025.html, /No dated payouts ahead/);
   assert.match(year2025.html, /No rows are waiting for admin approval/);
+
+  resetListLimits();
+  applyListAction("approved-swt", "all", 45, 10, 25);
+  const expanded = renderCommissionPage(commission, { year: "all", month: "2026-03", now: new Date(2026, 11, 11) });
+  assert.match(expanded.html, /Scheduled 12\/18\/2026/);
+  assert.match(expanded.html, /Showing 45 of 45 rows/);
+  assert.match(expanded.html, /Show less/);
 });
