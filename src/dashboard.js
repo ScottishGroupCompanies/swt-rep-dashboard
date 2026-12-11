@@ -5,6 +5,8 @@ import { compareReps, periodLabel } from "./rep-compare.js";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const view = { company: null, year: null, rep: null, mode: "admin" };
+let careerRep = "";
+let careerCompany = "all";
 const VIEW_KEY = "sgc-dashboard-view";
 let demoRep = null;
 let current = null;
@@ -20,6 +22,18 @@ function esc(value) {
     '"': "&quot;",
     "'": "&#39;",
   }[ch]));
+}
+
+function formatCompact(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "$0";
+  const sign = amount < 0 ? "-" : "";
+  const abs = Math.abs(amount);
+  const trimmed = (number, digits) => number.toFixed(digits).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+  if (abs >= 999_500) return `${sign}$${trimmed(abs / 1_000_000, abs >= 10_000_000 ? 1 : 2)}M`;
+  if (abs >= 1_000) return `${sign}$${trimmed(abs / 1_000, abs >= 100_000 ? 0 : 1)}k`;
+  if (abs >= 100 || Number.isInteger(abs)) return `${sign}$${trimmed(abs, 0)}`;
+  return `${sign}$${trimmed(abs, 2)}`;
 }
 
 function signedMoney(value) {
@@ -43,7 +57,10 @@ function clearCharts() {
 function chart(canvas, config) {
   if (!canvas || typeof Chart === "undefined") return;
   const existing = typeof Chart.getChart === "function" ? Chart.getChart(canvas) : null;
-  if (existing) existing.destroy();
+  if (existing) {
+    charts = charts.filter((item) => item !== existing);
+    existing.destroy();
+  }
   charts.push(new Chart(canvas, config));
 }
 
@@ -223,18 +240,20 @@ function compareMonthKeys(jobs) {
 }
 
 function sgcHtml(summary) {
+  const year = summary.year || "2026";
+  const prior = summary.priorYear || String(Number(year) - 1);
   const companies = summary.companies || [];
-  const total = summary.total || { sales2025: 0, sales2026: 0, jobs2025: 0, jobs2026: 0, avg2026: 0, yoy: null };
+  const total = summary.total || { sales: 0, salesPrior: 0, jobs: 0, jobsPrior: 0, avg: 0, yoy: null };
   const ytd = summary.ytd;
   const companyRows = [...companies, { ...total, label: "SGC total", id: "SGC" }]
     .map(
       (row) => `<tr>
         <td>${esc(row.label)}</td>
-        <td class="money">${money.format(row.sales2025)}</td>
-        <td>${row.jobs2025}</td>
-        <td class="money">${money.format(row.sales2026)}</td>
-        <td>${row.jobs2026}</td>
-        <td class="money">${money.format(row.avg2026 || 0)}</td>
+        <td class="money">${money.format(row.salesPrior || 0)}</td>
+        <td>${row.jobsPrior || 0}</td>
+        <td class="money">${money.format(row.sales || 0)}</td>
+        <td>${row.jobs || 0}</td>
+        <td class="money">${money.format(row.avg || 0)}</td>
         <td>${deltaHtml(row.yoy)}</td>
       </tr>`,
     )
@@ -250,31 +269,31 @@ function sgcHtml(summary) {
       : "";
   return `
     <section class="kpi-grid">
-      <article class="kpi accent"><div class="label">2026 sales</div><div class="value">${money.format(total.sales2026)}</div><div class="hint">${total.jobs2026} jobs · avg ${money.format(total.avg2026 || 0)}</div></article>
-      <article class="kpi"><div class="label">2025 sales</div><div class="value">${money.format(total.sales2025)}</div><div class="hint">${total.jobs2025} jobs · full sheet year</div></article>
-      <article class="kpi"><div class="label">2026 vs 2025</div><div class="value">${deltaHtml(total.yoy)}</div><div class="hint">Full sheet tabs</div></article>
-      <article class="kpi"><div class="label">2026 through ${esc(ytd?.through || "—")}</div><div class="value">${ytd ? money.format(ytd.sales2026) : "—"}</div><div class="hint">${ytd ? `${ytd.jobs2026} jobs` : "No 2026 dates yet"}</div></article>
-      <article class="kpi"><div class="label">2025 through ${esc(ytd?.through || "—")}</div><div class="value">${ytd ? money.format(ytd.sales2025) : "—"}</div><div class="hint">${ytd ? `${ytd.jobs2025} jobs` : ""}</div></article>
-      <article class="kpi"><div class="label">Same-date change</div><div class="value">${ytd ? deltaHtml(ytd.yoy) : "—"}</div><div class="hint">2026 year to date vs 2025 to the same date</div></article>
+      <article class="kpi accent"><div class="label">${esc(year)} sales</div><div class="value">${money.format(total.sales || 0)}</div><div class="hint">${total.jobs || 0} jobs · avg ${money.format(total.avg || 0)}</div></article>
+      <article class="kpi"><div class="label">${esc(prior)} sales</div><div class="value">${money.format(total.salesPrior || 0)}</div><div class="hint">${total.jobsPrior || 0} jobs · full sheet year</div></article>
+      <article class="kpi"><div class="label">${esc(year)} vs ${esc(prior)}</div><div class="value">${deltaHtml(total.yoy)}</div><div class="hint">Full sheet tabs</div></article>
+      <article class="kpi"><div class="label">${esc(year)} through ${esc(ytd?.through || "—")}</div><div class="value">${ytd ? money.format(ytd.sales || 0) : "—"}</div><div class="hint">${ytd ? `${ytd.jobs || 0} jobs` : `No ${esc(year)} dates yet`}</div></article>
+      <article class="kpi"><div class="label">${esc(prior)} through ${esc(ytd?.through || "—")}</div><div class="value">${ytd ? money.format(ytd.salesPrior || 0) : "—"}</div><div class="hint">${ytd ? `${ytd.jobsPrior || 0} jobs` : ""}</div></article>
+      <article class="kpi"><div class="label">Same-date change</div><div class="value">${ytd ? deltaHtml(ytd.yoy) : "—"}</div><div class="hint">${esc(year)} year to date vs ${esc(prior)} to the same date</div></article>
     </section>
-    <section class="card"><h2>2025 vs 2026</h2><p class="caption">Every job on each sheet tab. 2025 is the finished year. Change is 2026 minus 2025.</p>
-      <div class="scroll"><table class="jobs"><thead><tr><th>Company</th><th>2025 sales</th><th>2025 jobs</th><th>2026 sales</th><th>2026 jobs</th><th>2026 avg</th><th>Change</th></tr></thead><tbody>${companyRows}</tbody></table></div>
+    <section class="card"><h2>${esc(prior)} vs ${esc(year)}</h2><p class="caption">Every job on each sheet tab. Change is ${esc(year)} minus ${esc(prior)}.</p>
+      <div class="scroll"><table class="jobs"><thead><tr><th>Company</th><th>${esc(prior)} sales</th><th>${esc(prior)} jobs</th><th>${esc(year)} sales</th><th>${esc(year)} jobs</th><th>${esc(year)} avg</th><th>Change</th></tr></thead><tbody>${companyRows}</tbody></table></div>
     </section>
     <section class="grid-2">
-      <article class="card"><h2>2026 mix</h2><p class="caption">Share of combined 2026 sales.</p><div class="chart-wrap sm"><canvas id="sgcMix"></canvas></div>${bars((summary.mix || []).map((row) => ({ name: row.id, sales: row.sales })))}</article>
+      <article class="card"><h2>${esc(year)} mix</h2><p class="caption">Share of combined ${esc(year)} sales.</p><div class="chart-wrap sm"><canvas id="sgcMix"></canvas></div>${bars((summary.mix || []).map((row) => ({ name: row.id, sales: row.sales })))}</article>
       <article class="card"><h2>Quarters</h2><p class="caption">Calendar quarters of Month Sold on each sheet year.</p><div class="chart-wrap sm"><canvas id="sgcQuarters"></canvas></div></article>
     </section>
-    <section class="card"><h2>Months</h2><p class="caption">Combined Month Sold, 2025 and 2026.</p><div class="chart-wrap"><canvas id="sgcMonths"></canvas></div></section>
-    <section class="card"><h2>Top reps</h2><p class="caption">Highest 2026 sales across all three companies. The same full name is one row.</p>
-      <div class="scroll"><table class="jobs"><thead><tr><th>Rep</th><th>Companies</th><th>Sales</th><th>Jobs</th></tr></thead><tbody>${leaders || `<tr><td colspan="4">No 2026 jobs.</td></tr>`}</tbody></table></div>
+    <section class="card"><h2>Months</h2><p class="caption">Combined Month Sold, ${esc(prior)} and ${esc(year)}.</p><div class="chart-wrap"><canvas id="sgcMonths"></canvas></div></section>
+    <section class="card"><h2>Top reps</h2><p class="caption">Highest ${esc(year)} sales across all three companies. The same full name is one row.</p>
+      <div class="scroll"><table class="jobs"><thead><tr><th>Rep</th><th>Companies</th><th>Sales</th><th>Jobs</th></tr></thead><tbody>${leaders || `<tr><td colspan="4">No ${esc(year)} jobs.</td></tr>`}</tbody></table></div>
     </section>
-    <section class="card"><h2>Top job</h2><p class="caption">Largest 2026 job, then the largest in each company.</p>
+    <section class="card"><h2>Top job</h2><p class="caption">Largest ${esc(year)} job, then the largest in each company.</p>
       <div class="scroll"><table class="jobs"><thead><tr><th>Company</th><th>Job</th><th>Rep</th><th>Date sold</th><th>Amount</th></tr></thead><tbody>
         ${summary.topJob ? `<tr><td>SGC</td><td>${esc(summary.topJob.name)}</td><td>${esc(summary.topJob.rep)}</td><td>${esc(summary.topJob.date || "—")}</td><td class="money">${money.format(summary.topJob.amount)}</td></tr>` : ""}
         ${(summary.topByCompany || []).map(jobLine).join("")}
       </tbody></table></div>
     </section>
-    ${(summary.states || []).length ? `<section class="card"><h2>States</h2><p class="caption">Top states by 2026 sales.</p>${bars(summary.states)}</section>` : ""}`;
+    ${(summary.states || []).length ? `<section class="card"><h2>States</h2><p class="caption">Top states by ${esc(year)} sales.</p>${bars(summary.states)}</section>` : ""}`;
 }
 
 function drawSgcCharts(summary) {
@@ -293,8 +312,8 @@ function drawSgcCharts(summary) {
     data: {
       labels: quarters.map((row) => row.label),
       datasets: [
-        { label: "2025", data: quarters.map((row) => row.sales2025), backgroundColor: "#8B98B3" },
-        { label: "2026", data: quarters.map((row) => row.sales2026), backgroundColor: "#1B2A4A" },
+        { label: summary.priorYear || "Prior", data: quarters.map((row) => row.salesPrior || 0), backgroundColor: "#8B98B3" },
+        { label: summary.year || "Selected", data: quarters.map((row) => row.sales || 0), backgroundColor: "#1B2A4A" },
       ],
     },
     options: { maintainAspectRatio: false, scales: { y: { beginAtZero: true } } },
@@ -305,8 +324,8 @@ function drawSgcCharts(summary) {
     data: {
       labels: months.map((row) => row.label),
       datasets: [
-        { label: "2025", data: months.map((row) => row.sales2025), backgroundColor: "#8B98B3" },
-        { label: "2026", data: months.map((row) => row.sales2026), backgroundColor: "#1B2A4A" },
+        { label: summary.priorYear || "Prior", data: months.map((row) => row.salesPrior || 0), backgroundColor: "#8B98B3" },
+        { label: summary.year || "Selected", data: months.map((row) => row.sales || 0), backgroundColor: "#1B2A4A" },
       ],
     },
     options: { maintainAspectRatio: false, scales: { y: { beginAtZero: true } } },
@@ -337,6 +356,181 @@ function compareHtml(months) {
     <div id="compareOut"></div></section>`;
 }
 
+function yearsInJobs(jobs) {
+  return [...new Set((jobs || []).map((job) => String(job.year || "")).filter(Boolean))].sort().reverse();
+}
+
+function seriesTotal(series) {
+  return (series || []).reduce((sum, point) => sum + (Number(point.sales) || 0), 0);
+}
+
+function careerCompanies(series) {
+  const found = new Set();
+  for (const point of series || []) {
+    for (const [company, bucket] of Object.entries(point.byCompany || {})) {
+      if ((bucket.jobs || 0) >= 1 || (bucket.sales || 0) > 0) found.add(company);
+    }
+  }
+  return ["SWT", "SSG", "SHI"].filter((company) => found.has(company));
+}
+
+function careerSource(data) {
+  if (Array.isArray(data?.career) && data.career.length) {
+    return { locked: true, name: data.viewing || data.viewer || "", series: data.career };
+  }
+  const map = data?.repCareers;
+  if (!map || typeof map !== "object") return null;
+  const names = Object.keys(map).sort((a, b) => seriesTotal(map[b]) - seriesTotal(map[a]) || a.localeCompare(b));
+  if (!names.length) return null;
+  if (!names.includes(careerRep)) careerRep = names[0];
+  return { locked: false, name: careerRep, names, series: map[careerRep] };
+}
+
+function shownCareer(series, company) {
+  if (!series?.length) return [];
+  if (!company || company === "all") return series;
+  const points = series.map((point) => {
+    const part = point.byCompany?.[company] || { sales: 0, jobs: 0 };
+    return { ...point, sales: part.sales || 0, jobs: part.jobs || 0 };
+  });
+  const first = points.findIndex((point) => point.sales > 0 || point.jobs >= 1);
+  if (first < 0) return [];
+  return points.slice(first);
+}
+
+function careerSummary(series) {
+  if (!series.length) return null;
+  const first = series[0];
+  const current = series[series.length - 1];
+  const peak = series.reduce((best, point) => {
+    if (point.sales > best.sales) return point;
+    if (point.sales === best.sales && point.year > best.year) return point;
+    return best;
+  }, series[0]);
+  const total = series.reduce((sum, point) => sum + Math.round((Number(point.sales) || 0) * 100), 0) / 100;
+  return { first, peak, current, total };
+}
+
+function careerStrip(series) {
+  const summary = careerSummary(series);
+  if (!summary) return `<p class="notice">No career sales for this rep.</p>`;
+  return `<article><div class="label">First year</div><div class="value">${esc(summary.first.label || summary.first.year)}</div><div class="hint">${formatCompact(summary.first.sales)} · ${summary.first.jobs} jobs</div></article>
+    <article><div class="label">Peak year</div><div class="value">${esc(summary.peak.label || summary.peak.year)}</div><div class="hint">${formatCompact(summary.peak.sales)} · ${summary.peak.jobs} jobs</div></article>
+    <article><div class="label">Current YTD</div><div class="value">${formatCompact(summary.current.sales)}</div><div class="hint">${esc(summary.current.label || summary.current.year)} · ${summary.current.jobs} jobs</div></article>
+    <article><div class="label">Career total</div><div class="value">${formatCompact(summary.total)}</div><div class="hint">${series.reduce((sum, point) => sum + (point.jobs || 0), 0)} jobs</div></article>`;
+}
+
+function careerCard(data) {
+  const source = careerSource(data);
+  if (!source) return "";
+  const companies = careerCompanies(source.series);
+  const currentCompany = companies.includes(data.company) ? data.company : "all";
+  if (careerCompany !== "all" && careerCompany !== currentCompany) careerCompany = "all";
+  const activeCompany = careerCompany === "all" ? "all" : currentCompany;
+  const shown = shownCareer(source.series, activeCompany);
+  const picker = source.locked
+    ? ""
+    : `<label>Rep <select id="careerRep">${source.names
+        .map((name) => `<option value="${esc(name)}"${name === source.name ? " selected" : ""}>${esc(name)}</option>`)
+        .join("")}</select></label>`;
+  const toggle =
+    companies.length > 1 && currentCompany !== "all"
+      ? `<div class="switch" role="group" aria-label="Career companies">
+          <button type="button" data-career-company="all" class="${activeCompany === "all" ? "active" : ""}" aria-pressed="${activeCompany === "all"}">All companies</button>
+          <button type="button" data-career-company="${esc(currentCompany)}" class="${activeCompany === currentCompany ? "active" : ""}" aria-pressed="${activeCompany === currentCompany}">${esc(data.companyLabel || currentCompany)}</button>
+        </div>`
+      : "";
+  return `<section class="card career-card" id="careerCard">
+    <div class="career-head">
+      <div>
+        <h2>Career Sales Growth (All Years)</h2>
+        <p class="caption">${source.locked ? `${esc(source.name)} · ` : ""}First year worked through the current year. This chart stays put when the sheet year changes.</p>
+      </div>
+      <div class="filters">${picker}${toggle}</div>
+    </div>
+    <div class="career-strip" id="careerStrip">${careerStrip(shown)}</div>
+    <div class="chart-wrap career"><canvas id="careerChart"></canvas></div>
+  </section>`;
+}
+
+function drawCareerChart(series) {
+  const canvas = document.getElementById("careerChart");
+  if (!canvas) return;
+  if (!series?.length) {
+    const existing = typeof Chart !== "undefined" && typeof Chart.getChart === "function" ? Chart.getChart(canvas) : null;
+    if (existing) {
+      charts = charts.filter((item) => item !== existing);
+      existing.destroy();
+    }
+    return;
+  }
+  chart(canvas, {
+    type: "bar",
+    data: {
+      labels: series.map((point) => point.label || point.year),
+      datasets: [
+        {
+          type: "bar",
+          label: "Sales",
+          data: series.map((point) => point.sales),
+          backgroundColor: "#1B2A4A",
+          order: 2,
+        },
+        {
+          type: "line",
+          label: "Growth",
+          data: series.map((point) => point.sales),
+          borderColor: "#C4A35A",
+          backgroundColor: "#C4A35A",
+          tension: 0.35,
+          borderWidth: 2,
+          pointRadius: 3,
+          pointHoverRadius: 4,
+          order: 1,
+        },
+      ],
+    },
+    options: {
+      maintainAspectRatio: false,
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { callback: (value) => formatCompact(value) },
+        },
+      },
+      plugins: {
+        tooltip: {
+          callbacks: {
+            label(item) {
+              const point = series[item.dataIndex];
+              const jobs = point.jobs === 1 ? "1 job" : `${point.jobs} jobs`;
+              if (item.dataset.label === "Growth") return `Growth ${formatCompact(point.sales)}`;
+              return `${formatCompact(point.sales)} · ${jobs}`;
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+function refreshCareer(data) {
+  const strip = document.getElementById("careerStrip");
+  const source = careerSource(data);
+  if (!strip || !source) return;
+  const companies = careerCompanies(source.series);
+  const currentCompany = companies.includes(data.company) ? data.company : "all";
+  if (careerCompany !== "all" && careerCompany !== currentCompany) careerCompany = "all";
+  const shown = shownCareer(source.series, careerCompany === "all" ? "all" : currentCompany);
+  strip.innerHTML = careerStrip(shown);
+  for (const button of document.querySelectorAll("[data-career-company]")) {
+    const on = button.dataset.careerCompany === (careerCompany === "all" ? "all" : currentCompany);
+    button.classList.toggle("active", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  drawCareerChart(shown);
+}
+
 function render(data) {
   rendering = true;
   try {
@@ -353,7 +547,7 @@ function render(data) {
       ? "Admin-approved commissions for every rep · SWT and SSG are listed separately"
       : "Admin-approved commissions · SWT and SSG are listed separately"
     : data.sgc
-        ? "All companies · 2025 and 2026 sheet tabs"
+        ? `All companies · sheet ${data.year || "—"} vs ${data.summary?.priorYear || "prior"}`
         : data.empty
           ? "No sales file has been uploaded yet."
           : `Sheet ${data.year || "—"} · Month Sold · pre-fee totals`;
@@ -361,7 +555,7 @@ function render(data) {
   const yearSelect = document.getElementById("yearSelect");
   yearSelect.innerHTML = (data.years || []).map((year) => `<option value="${esc(year)}">${esc(year)}</option>`).join("");
   if (data.year) yearSelect.value = data.year;
-  yearSelect.disabled = onCommissions || Boolean(data.sgc) || !(data.years || []).length;
+  yearSelect.disabled = onCommissions || !(data.years || []).length;
   document.getElementById("companySwitch").innerHTML = (data.companies || [])
     .map(
       (company) =>
@@ -401,6 +595,7 @@ function render(data) {
       <article class="kpi"><div class="label">${kpis.priorYear ? `Vs sheet ${esc(kpis.priorYear)}` : "Prior sheet"}</div><div class="value">${kpis.yoy ? deltaHtml(kpis.yoy) : "—"}</div><div class="hint">${kpis.priorYear ? `${money.format(kpis.priorSales)} · ${kpis.priorJobs} jobs` : "No prior sheet tab"}</div></article>
     </section>
     ${kpis.noMonthJobs ? `<p class="notice">${kpis.noMonthJobs} jobs on this sheet have no Month Sold (${money.format(kpis.noMonthSales)}). They stay in the sheet total.</p>` : ""}
+    ${careerCard(data)}
     <section class="grid-2">
       <article class="card"><h2>Monthly sales</h2><p class="caption">Grouped by Month Sold. Prior-year credits stay on this sheet tab.</p><div class="chart-wrap"><canvas id="monthChart"></canvas></div></article>
       <article class="card"><h2>Cumulative sales</h2><p class="caption">Running total for sheet ${esc(data.year || "")}.</p><div class="chart-wrap"><canvas id="cumChart"></canvas></div></article>
@@ -411,7 +606,7 @@ function render(data) {
     </section>
     ${data.yoyMonths ? `<section class="card"><h2>Year over year</h2><p class="caption">Sheet ${esc(data.year)} against sheet ${esc(kpis.priorYear)}, matched on calendar month.</p><div class="chart-wrap"><canvas id="yoyChart"></canvas></div></section>` : ""}
     ${compareHtml(compareMonths)}
-    ${data.leaderboard ? leaderboardHtml(data.leaderboard, data.years) : ""}
+    ${data.leaderboard ? leaderboardHtml(data.leaderboard, yearsInJobs(data.jobs).length ? yearsInJobs(data.jobs) : data.years) : ""}
     <section class="card"><h2>Recent jobs</h2><p class="caption">Latest dates on this sheet year.</p>
       <div class="scroll"><table class="jobs"><thead><tr><th>Date sold</th><th>Month sold</th><th>Job</th><th>${data.role === "admin" ? "Rep" : ""}</th><th>State</th><th>Type</th><th>Amount</th></tr></thead><tbody>${jobRows(data.recent || [])}</tbody></table></div>
     </section>`;
@@ -426,6 +621,12 @@ function render(data) {
     renderCompare();
   }
   drawCharts(data);
+  const career = careerSource(data);
+  if (career) {
+    const companies = careerCompanies(career.series);
+    const currentCompany = companies.includes(data.company) ? data.company : "all";
+    drawCareerChart(shownCareer(career.series, careerCompany === "all" ? "all" : currentCompany));
+  }
   applyVersus(data);
   renderRepCompare();
   } finally {
@@ -1107,11 +1308,19 @@ document.body.addEventListener("click", (event) => {
     render(current);
     return;
   }
+  const careerButton = event.target.closest("[data-career-company]");
+  if (careerButton && current) {
+    careerCompany = careerButton.dataset.careerCompany || "all";
+    refreshCareer(current);
+    return;
+  }
   const company = event.target.closest("[data-company]");
   if (company) {
     view.company = company.dataset.company;
     view.year = null;
     view.versus = null;
+    careerRep = "";
+    careerCompany = "all";
     load();
     return;
   }
@@ -1142,6 +1351,12 @@ document.body.addEventListener("change", (event) => {
       const undated = approved.filter((row) => !/^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ""))).length;
       body.innerHTML = monthBody(current.commission || {}, event.target.value, undated);
     }
+    return;
+  }
+  if (event.target.id === "careerRep" && !rendering && current) {
+    careerRep = event.target.value;
+    careerCompany = "all";
+    render(current);
     return;
   }
   if (event.target.id === "yearSelect" && !rendering && event.target.value !== view.year) {

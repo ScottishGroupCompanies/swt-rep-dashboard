@@ -43,20 +43,32 @@ function through(job, year, cutoff) {
   return date <= `${year}-${cutoff.slice(5)}`;
 }
 
-function companyRow(jobs, company) {
-  const prior = jobs.filter((job) => job.company === company && onSheet(job, "2025"));
-  const current = jobs.filter((job) => job.company === company && onSheet(job, "2026"));
-  const sales2025 = sumSales(prior);
-  const sales2026 = sumSales(current);
+function yearPair(year, priorYear, currentSales, priorSales, currentJobs, priorJobs) {
+  const avg = currentJobs ? currentSales / currentJobs : 0;
+  return {
+    sales: currentSales,
+    salesPrior: priorSales,
+    jobs: currentJobs,
+    jobsPrior: priorJobs,
+    avg,
+    [`sales${year}`]: currentSales,
+    [`sales${priorYear}`]: priorSales,
+    [`jobs${year}`]: currentJobs,
+    [`jobs${priorYear}`]: priorJobs,
+    [`avg${year}`]: avg,
+  };
+}
+
+function companyRow(jobs, company, year, priorYear) {
+  const prior = jobs.filter((job) => job.company === company && onSheet(job, priorYear));
+  const current = jobs.filter((job) => job.company === company && onSheet(job, year));
+  const salesPrior = sumSales(prior);
+  const salesCurrent = sumSales(current);
   return {
     id: company,
     label: companyLabel(company),
-    jobs2025: prior.length,
-    sales2025,
-    jobs2026: current.length,
-    sales2026,
-    avg2026: current.length ? sales2026 / current.length : 0,
-    yoy: change(sales2026, sales2025),
+    ...yearPair(year, priorYear, salesCurrent, salesPrior, current.length, prior.length),
+    yoy: change(salesCurrent, salesPrior),
   };
 }
 
@@ -73,52 +85,68 @@ function largest(jobs) {
   };
 }
 
-export function buildSgcReport(jobs) {
+export function buildSgcReport(jobs, year) {
   const rows = (jobs || []).filter((job) => COMPANIES.includes(job.company));
-  const companies = COMPANIES.map((company) => companyRow(rows, company));
-  const prior = rows.filter((job) => onSheet(job, "2025"));
-  const current = rows.filter((job) => onSheet(job, "2026"));
-  const sales2025 = sumSales(prior);
-  const sales2026 = sumSales(current);
+  const available = [...new Set(rows.map((job) => String(job.year || "")).filter(Boolean))].sort();
+  const selected = available.includes(String(year || "")) ? String(year) : available.at(-1) || String(new Date().getFullYear());
+  const priorYear = String(Number(selected) - 1);
+  const companies = COMPANIES.map((company) => companyRow(rows, company, selected, priorYear));
+  const prior = rows.filter((job) => onSheet(job, priorYear));
+  const current = rows.filter((job) => onSheet(job, selected));
+  const salesPrior = sumSales(prior);
+  const salesCurrent = sumSales(current);
   const total = {
-    jobs2025: prior.length,
-    sales2025,
-    jobs2026: current.length,
-    sales2026,
-    avg2026: current.length ? sales2026 / current.length : 0,
-    yoy: change(sales2026, sales2025),
+    ...yearPair(selected, priorYear, salesCurrent, salesPrior, current.length, prior.length),
+    yoy: change(salesCurrent, salesPrior),
   };
   const cutoff = sameDateCutoff(current);
-  const ytd2026 = cutoff ? current.filter((job) => through(job, "2026", cutoff)) : [];
-  const ytd2025 = cutoff ? prior.filter((job) => through(job, "2025", cutoff)) : [];
-  const ytdSales2026 = sumSales(ytd2026);
-  const ytdSales2025 = sumSales(ytd2025);
+  const ytdCurrent = cutoff ? current.filter((job) => through(job, selected, cutoff)) : [];
+  const ytdPrior = cutoff ? prior.filter((job) => through(job, priorYear, cutoff)) : [];
+  const ytdSalesCurrent = sumSales(ytdCurrent);
+  const ytdSalesPrior = sumSales(ytdPrior);
   const months = MONTHS.map((label, index) => {
     const month = index + 1;
-    const salesFor = (year) =>
-      sumSales(rows.filter((job) => onSheet(job, year) && calendarMonth(job, year) === month));
-    return { month, label, sales2025: salesFor("2025"), sales2026: salesFor("2026") };
+    const salesFor = (sheetYear) =>
+      sumSales(rows.filter((job) => onSheet(job, sheetYear) && calendarMonth(job, sheetYear) === month));
+    const currentSales = salesFor(selected);
+    const previousSales = salesFor(priorYear);
+    return {
+      month,
+      label,
+      sales: currentSales,
+      salesPrior: previousSales,
+      [`sales${priorYear}`]: previousSales,
+      [`sales${selected}`]: currentSales,
+    };
   });
   const quarters = [1, 2, 3, 4].map((quarter) => {
-    const salesFor = (year) =>
+    const salesFor = (sheetYear) =>
       sumSales(
         rows.filter((job) => {
-          const month = calendarMonth(job, year);
-          return onSheet(job, year) && month && Math.floor((month - 1) / 3) + 1 === quarter;
+          const month = calendarMonth(job, sheetYear);
+          return onSheet(job, sheetYear) && month && Math.floor((month - 1) / 3) + 1 === quarter;
         }),
       );
-    const jobsFor = (year) =>
+    const jobsFor = (sheetYear) =>
       rows.filter((job) => {
-        const month = calendarMonth(job, year);
-        return onSheet(job, year) && month && Math.floor((month - 1) / 3) + 1 === quarter;
+        const month = calendarMonth(job, sheetYear);
+        return onSheet(job, sheetYear) && month && Math.floor((month - 1) / 3) + 1 === quarter;
       }).length;
+    const currentSales = salesFor(selected);
+    const previousSales = salesFor(priorYear);
+    const currentJobs = jobsFor(selected);
+    const previousJobs = jobsFor(priorYear);
     return {
       quarter,
       label: `Q${quarter}`,
-      sales2025: salesFor("2025"),
-      sales2026: salesFor("2026"),
-      jobs2025: jobsFor("2025"),
-      jobs2026: jobsFor("2026"),
+      sales: currentSales,
+      salesPrior: previousSales,
+      jobs: currentJobs,
+      jobsPrior: previousJobs,
+      [`sales${priorYear}`]: previousSales,
+      [`sales${selected}`]: currentSales,
+      [`jobs${priorYear}`]: previousJobs,
+      [`jobs${selected}`]: currentJobs,
     };
   });
   const byRep = new Map();
@@ -151,17 +179,16 @@ export function buildSgcReport(jobs) {
     states.set(name, row);
   }
   return {
+    year: selected,
+    priorYear,
     companies,
     total,
     ytd: cutoff
       ? {
           cutoff,
           through: cutoff.slice(5),
-          jobs2026: ytd2026.length,
-          sales2026: ytdSales2026,
-          jobs2025: ytd2025.length,
-          sales2025: ytdSales2025,
-          yoy: change(ytdSales2026, ytdSales2025),
+          ...yearPair(selected, priorYear, ytdSalesCurrent, ytdSalesPrior, ytdCurrent.length, ytdPrior.length),
+          yoy: change(ytdSalesCurrent, ytdSalesPrior),
         }
       : null,
     months,
@@ -169,9 +196,9 @@ export function buildSgcReport(jobs) {
     mix: companies.map((company) => ({
       id: company.id,
       label: company.label,
-      sales: company.sales2026,
-      jobs: company.jobs2026,
-      share: sales2026 ? (company.sales2026 / sales2026) * 100 : 0,
+      sales: company.sales,
+      jobs: company.jobs,
+      share: salesCurrent ? (company.sales / salesCurrent) * 100 : 0,
     })),
     leaderboard,
     topJob: largest(current),

@@ -3,6 +3,9 @@ import { COMPANIES, normalizeCompany } from "./reps.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MAX_JOBS = 20000;
+/** One company, one request. High enough for 2012–2024 while the 4MB body cap still applies. */
+export const HISTORY_MAX_JOBS = 60000;
+export const HISTORY_MAX_YEAR = 2024;
 
 export function sheetYear(job) {
   const tab = String(job?.tab ?? "").trim();
@@ -60,7 +63,7 @@ function blankToNull(value) {
   return text || null;
 }
 
-function normalizeJob(raw, company, label, index, errors) {
+function normalizeJob(raw, company, label, index, errors, options = {}) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     errors.push(`${label}.jobs[${index}] must be an object.`);
     return null;
@@ -73,6 +76,9 @@ function normalizeJob(raw, company, label, index, errors) {
   if (!rep) local.push(`${where}.rep is required.`);
   const year = sheetYear(raw);
   if (!year) local.push(`${where}.tab must be the sheet year.`);
+  else if (options.maxYear && Number(year) > options.maxYear) {
+    local.push(`${where}.tab must be ${options.maxYear} or earlier.`);
+  }
   const amount = readAmount(raw);
   if (amount.error) local.push(`${where}.${amount.error}.`);
   const month = monthKey(raw);
@@ -107,18 +113,19 @@ function normalizeJob(raw, company, label, index, errors) {
   };
 }
 
-function readCompany(file, company, label, errors) {
+function readCompany(file, company, label, errors, options = {}) {
   if (!file || typeof file !== "object" || Array.isArray(file) || !Array.isArray(file.jobs)) {
     errors.push(`${label} must be an object with a jobs array.`);
     return { generated_at: null, jobs: [] };
   }
-  if (file.jobs.length > MAX_JOBS) {
+  const maxJobs = options.maxJobs || MAX_JOBS;
+  if (file.jobs.length > maxJobs) {
     errors.push(`${label} has too many jobs.`);
     return { generated_at: null, jobs: [] };
   }
   const jobs = [];
   file.jobs.forEach((raw, index) => {
-    const job = normalizeJob(raw, company, label, index, errors);
+    const job = normalizeJob(raw, company, label, index, errors, options);
     if (job) jobs.push(job);
   });
   return { generated_at: file.generated_at ?? null, jobs };
@@ -176,7 +183,66 @@ export function prepareSnapshot(body) {
   };
 }
 
+function historyFile(body) {
+  if (Array.isArray(body)) return { generated_at: null, jobs: body };
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  if (Array.isArray(body.jobs)) return { generated_at: body.generated_at ?? null, jobs: body.jobs };
+  return null;
+}
+
+export function prepareHistory(body, companyCode) {
+  const company = normalizeCompany(companyCode);
+  if (!COMPANIES.includes(company)) {
+    return { ok: false, errors: ["company must be swt, ssg, or shi."] };
+  }
+  const file = historyFile(body);
+  if (!file) return { ok: false, errors: ["History upload must include a jobs array."] };
+  const errors = [];
+  const read = readCompany(file, company, "jobs", errors, { maxJobs: HISTORY_MAX_JOBS, maxYear: HISTORY_MAX_YEAR });
+  if (errors.length) return { ok: false, errors: errors.slice(0, 12) };
+  return {
+    ok: true,
+    history: {
+      company,
+      generated_at: read.generated_at,
+      updated_at: new Date().toISOString(),
+      jobs: read.jobs,
+    },
+    counts: { [company.toLowerCase()]: read.jobs.length },
+  };
+}
+
 export function allJobs(snapshot) {
   if (!snapshot) return [];
   return COMPANIES.flatMap((company) => snapshot[company.toLowerCase()]?.jobs || []);
+}
+
+function copyCompany(file) {
+  return { generated_at: file?.generated_at ?? null, jobs: [...(file?.jobs || [])] };
+}
+
+/**
+ * Snapshot keeps 2025+ (the hourly refresh). Each history blob, when present,
+ * owns that company's years through 2024. A missing blob leaves snapshot rows alone.
+ */
+export function mergeSales(snapshot, history) {
+  const base = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? snapshot : {};
+  const merged = {
+    swt: copyCompany(base.swt),
+    ssg: copyCompany(base.ssg),
+    shi: copyCompany(base.shi),
+    reps: base.reps || { generated_at: null, reps: [] },
+    updated_at: base.updated_at ?? null,
+  };
+  if (!history || typeof history !== "object" || Array.isArray(history)) return merged;
+  for (const key of ["swt", "ssg", "shi"]) {
+    const extra = history[key];
+    if (!extra || typeof extra !== "object" || !Array.isArray(extra.jobs)) continue;
+    const historical = extra.jobs.filter((job) => Number(job?.year) <= HISTORY_MAX_YEAR);
+    merged[key] = {
+      generated_at: merged[key].generated_at || extra.generated_at || null,
+      jobs: [...merged[key].jobs.filter((job) => Number(job.year) > HISTORY_MAX_YEAR), ...historical],
+    };
+  }
+  return merged;
 }

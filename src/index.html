@@ -149,6 +149,16 @@
     .card h3 { margin: 16px 0 4px; font-size: .95rem; color: var(--navy); }
     .card .caption { color: var(--muted); font-size: .82rem; margin: 0 0 14px; }
     .chart-wrap { position: relative; height: 280px; min-width: 0; }
+    .chart-wrap.career { height: 340px; }
+    .career-card { border-color: var(--navy); }
+    .career-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-start; }
+    .career-head .filters { justify-content: flex-end; }
+    .career-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+    .career-strip article { background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-width: 0; }
+    .career-strip .label { font-size: .72rem; color: var(--muted); font-weight: 600; }
+    .career-strip .value { font-size: 1.15rem; font-weight: 700; color: var(--navy); margin-top: 4px; overflow-wrap: anywhere; }
+    .career-strip .hint { font-size: .75rem; color: var(--muted); margin-top: 2px; }
+    @media (max-width: 800px) { .career-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .chart-wrap canvas { max-width: 100%; }
     table.jobs, table.compare-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
     table.jobs th, table.jobs td, table.compare-table th, table.compare-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }

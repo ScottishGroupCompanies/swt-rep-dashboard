@@ -2,10 +2,26 @@ import { get, put } from "@vercel/blob";
 
 const SALES_PATH = "sgc/sales-snapshot.json";
 const COMMISSION_PATH = "sgc/commission.json";
+const HISTORY_KEYS = ["swt", "ssg", "shi"];
+
+export function historyPath(company) {
+  return `sgc/sales-history-${historyKey(company)}.json`;
+}
+
+function historyKey(company) {
+  const key = String(company || "").trim().toLowerCase();
+  if (!HISTORY_KEYS.includes(key)) {
+    const error = new Error("Unknown company");
+    error.code = "BAD_COMPANY";
+    throw error;
+  }
+  return key;
+}
 
 const memory = {
   snapshot: null,
   commission: null,
+  history: { swt: null, ssg: null, shi: null },
 };
 
 export function storageMode() {
@@ -17,6 +33,7 @@ export function storageMode() {
 export function resetMemoryStore() {
   memory.snapshot = null;
   memory.commission = null;
+  memory.history = { swt: null, ssg: null, shi: null };
 }
 
 function unconfigured() {
@@ -60,6 +77,28 @@ export async function writeSnapshot(snapshot) {
   }
   if (storageMode() !== "blob") unconfigured();
   await writeBlob(SALES_PATH, snapshot);
+}
+
+export async function readHistory(company) {
+  const key = historyKey(company);
+  if (storageMode() === "memory") return memory.history[key];
+  if (storageMode() !== "blob") unconfigured();
+  return readBlob(historyPath(key));
+}
+
+export async function writeHistory(company, history) {
+  const key = historyKey(company);
+  if (storageMode() === "memory") {
+    memory.history[key] = history;
+    return;
+  }
+  if (storageMode() !== "blob") unconfigured();
+  await writeBlob(historyPath(key), history);
+}
+
+export async function readHistoryAll() {
+  const entries = await Promise.all(HISTORY_KEYS.map(async (key) => [key, await readHistory(key)]));
+  return Object.fromEntries(entries);
 }
 
 export async function readCommission() {

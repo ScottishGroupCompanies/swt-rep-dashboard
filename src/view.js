@@ -241,6 +241,74 @@ function recentJobs(rows) {
     .map(publicJob);
 }
 
+export function buildCareer(jobs, options = {}) {
+  const currentYear = Number(options.currentYear) || new Date().getFullYear();
+  const byYear = new Map();
+  for (const job of jobs || []) {
+    const year = Number(job?.year);
+    if (!Number.isFinite(year)) continue;
+    const row = byYear.get(year) || { cents: 0, jobs: 0, companies: new Map() };
+    const sale = Math.round(Number(job.amount) * 100);
+    row.cents += Number.isFinite(sale) ? sale : 0;
+    row.jobs += 1;
+    if (job.company) {
+      const bucket = row.companies.get(job.company) || { cents: 0, jobs: 0 };
+      bucket.cents += Number.isFinite(sale) ? sale : 0;
+      bucket.jobs += 1;
+      row.companies.set(job.company, bucket);
+    }
+    byYear.set(year, row);
+  }
+  const active = [...byYear.entries()].filter(([, row]) => row.jobs >= 1 || row.cents > 0).map(([year]) => year);
+  if (!active.length) return [];
+  const first = Math.min(...active);
+  const end = Math.max(currentYear, ...active);
+  const series = [];
+  for (let year = first; year <= end; year += 1) {
+    const row = byYear.get(year) || { cents: 0, jobs: 0, companies: new Map() };
+    const byCompany = {};
+    for (const [company, bucket] of row.companies) {
+      if (bucket.jobs >= 1 || bucket.cents !== 0) {
+        byCompany[company] = { sales: dollars(bucket.cents), jobs: bucket.jobs };
+      }
+    }
+    const point = {
+      year: String(year),
+      label: year === currentYear ? `${year} YTD` : String(year),
+      sales: dollars(row.cents),
+      jobs: row.jobs,
+    };
+    if (Object.keys(byCompany).length) point.byCompany = byCompany;
+    series.push(point);
+  }
+  return series;
+}
+
+function careerReps(jobs, company) {
+  const buckets = new Map();
+  const include = new Set();
+  for (const job of jobs) {
+    if (!job.rep || isExcludedRep(job.rep)) continue;
+    if (company === "SWT" && isHouseSwtRep(job.rep)) continue;
+    const list = buckets.get(job.rep) || [];
+    list.push(job);
+    buckets.set(job.rep, list);
+    if (job.company === company) include.add(job.rep);
+  }
+  const map = {};
+  for (const name of include) {
+    const label = repLabel(name, company);
+    if (!label || label === OTHER_HOUSE) continue;
+    const series = buildCareer(buckets.get(name));
+    if (series.length) map[label] = series;
+  }
+  return map;
+}
+
+function responseJobs(scope, year, priorYear) {
+  return scope.filter((job) => job.year === year || (priorYear && job.year === priorYear)).map(publicJob);
+}
+
 function comparisonFromQuery(query, jobs, roster) {
   const mode = query.compare;
   if (!["year", "month", "quarter"].includes(mode)) return null;
@@ -320,6 +388,8 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
       .filter(Boolean)
       .sort()
       .at(-1);
+    const years = [...new Set(jobs.map((job) => job.year).filter(Boolean))].sort().reverse();
+    const year = years.includes(String(query.year || "")) ? String(query.year) : years[0] || null;
     return {
       status: 200,
       body: {
@@ -331,10 +401,10 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
         role: "admin",
         viewer: session.name,
         viewing: null,
-        year: "2026",
-        years: ["2026", "2025"],
+        year,
+        years,
         generatedAt: generated || snapshot.updated_at || null,
-        summary: buildSgcReport(jobs),
+        summary: buildSgcReport(jobs, year),
         commission: commissionView(commissionStore, null, { all: true }),
       },
     };
@@ -369,6 +439,9 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
     session.role === "admin" && query.compare
       ? comparisonFromQuery(query, companyJobs.map(publicJob), roster.length ? roster : leaderboard(companyJobs, snapshot, requested, year))
       : null;
+  const person = viewingFull || (session.role !== "admin" ? session.rep : null);
+  const career = person ? buildCareer(allJobs(snapshot).filter((job) => job.rep === person)) : [];
+  const repCareers = showLeaderboard ? careerReps(allJobs(snapshot), requested) : null;
   return {
     status: 200,
     body: {
@@ -407,7 +480,9 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
       recent: recentJobs(current.rows),
       leaderboard: showLeaderboard ? roster : null,
       repCompare,
-      jobs: scope.map(publicJob),
+      career: career.length ? career : null,
+      repCareers: repCareers && Object.keys(repCareers).length ? repCareers : null,
+      jobs: responseJobs(scope, year, priorYear),
       commission: commissionView(commissionStore, commissionRep, {
         all: session.role === "admin" && !commissionRep,
       }),

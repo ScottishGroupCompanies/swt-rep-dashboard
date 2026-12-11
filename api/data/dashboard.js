@@ -1,9 +1,10 @@
 import { commissionView } from "../../src/approved-commissions.js";
 import { COMPANIES, companyLabel } from "../../src/reps.js";
+import { mergeSales } from "../../src/sales.js";
 import { buildDashboard } from "../../src/view.js";
 import { queryOf, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
-import { readCommission, readSnapshot } from "../lib/store.js";
+import { readCommission, readHistoryAll, readSnapshot } from "../lib/store.js";
 
 function emptySnapshot() {
   return {
@@ -41,8 +42,16 @@ export async function handle(req) {
     if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
     return { status: 502, body: { error: "Sales data could not be read." } };
   }
+  let history;
+  try {
+    history = await readHistoryAll();
+  } catch (error) {
+    if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+    return { status: 502, body: { error: "Sales data could not be read." } };
+  }
   const commissionStore = await loadCommission();
-  if (!snapshot) {
+  const hasHistory = ["swt", "ssg", "shi"].some((key) => history?.[key]?.jobs?.length);
+  if (!snapshot && !hasHistory) {
     if (session.role === "rep") {
       return annotate(buildDashboard(emptySnapshot(), session, query, commissionStore), viewer);
     }
@@ -57,7 +66,7 @@ export async function handle(req) {
       },
     }, viewer);
   }
-  return annotate(buildDashboard(snapshot, session, query, commissionStore), viewer);
+  return annotate(buildDashboard(mergeSales(snapshot || emptySnapshot(), history), session, query, commissionStore), viewer);
 }
 
 function scopeSession(viewer, query) {

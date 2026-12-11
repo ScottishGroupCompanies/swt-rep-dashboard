@@ -119,11 +119,30 @@ DATA_INGEST_URL=https://<preview-host> DATA_INGEST_TOKEN=... node scripts/push-d
 
 The folder contains `swt_jobs.json`, `ssg_jobs.json`, and `reps.json`. Add `shi_jobs.json` when Scottish Home Improvements should be included; the script sends that file only when it is present. The script posts to `/api/ingest/data`. Keep the JSON under about 4 MB.
 
+Historical years (sheet tabs `2024` and earlier) are a separate upload, one company at a time, so the hourly 2025–2026 snapshot stays small. Post the same bearer token to `/api/ingest/data?scope=history&company=swt` (or `ssg` or `shi`). The JSON body can carry the same fields:
+
+```json
+{
+  "scope": "history",
+  "company": "swt",
+  "generated_at": "2024-12-31T00:00:00Z",
+  "jobs": []
+}
+```
+
+`jobs` uses the same job shape as `swt_jobs.json`. `tab` must be `2024` or earlier. A tab of `2025` or `2026` is rejected and nothing is saved. Each company is stored in its own private blob: `sgc/sales-history-swt.json`, `sgc/sales-history-ssg.json`, and `sgc/sales-history-shi.json`. A company that has not been uploaded yet is skipped when the dashboard is read.
+
+```bash
+DATA_INGEST_URL=https://<preview-host> DATA_INGEST_TOKEN=... node scripts/push-history.mjs /path/to/folder
+```
+
+The folder contains `swt_history.json`, `ssg_history.json`, and `shi_history.json`. Each file is `{ "generated_at": "...", "jobs": [] }`. The script posts one company at a time. Keep each file under about 4 MB.
+
 Commissions are a separate store. `POST /api/ingest/commission` with `Authorization: Bearer <COMMISSION_INGEST_TOKEN>`. The payload shape, the `TRUE` / `FALSE` checkbox strings, and the per-rep upload rules are in [docs/COMMISSIONS_INGEST.md](docs/COMMISSIONS_INGEST.md). One upload updates the reps it names and leaves the others in place. The server keeps rows whose Admin Approved cell is `TRUE` and drops the rest.
 
 ## Storage and Vercel
 
-Sales and commission each live in one private Vercel Blob object (`BLOB_READ_WRITE_TOKEN`). Readers see the previous full snapshot or the new one, not a half-written company.
+Sales and commission each live in one private Vercel Blob object (`BLOB_READ_WRITE_TOKEN`). Readers see the previous full snapshot or the new one, not a half-written company. Historical years live in three more private blobs, one per company. A missing history blob leaves the snapshot unchanged.
 
 Set these names on **Production** and **Preview**.
 
