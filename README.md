@@ -130,7 +130,7 @@ Historical years (sheet tabs `2024` and earlier) are a separate upload, one comp
 }
 ```
 
-`jobs` uses the same job shape as `swt_jobs.json`. `tab` must be `2024` or earlier. A tab of `2025` or `2026` is rejected and nothing is saved. Each company is stored in its own private blob: `sgc/sales-history-swt.json`, `sgc/sales-history-ssg.json`, and `sgc/sales-history-shi.json`. A company that has not been uploaded yet is skipped when the dashboard is read.
+`jobs` uses the same job shape as `swt_jobs.json`. `tab` must be `2024` or earlier. A tab of `2025` or `2026` is rejected and nothing is saved. Each company is stored in its own R2 object: `sgc/sales-history-swt.json`, `sgc/sales-history-ssg.json`, and `sgc/sales-history-shi.json`. A company that has not been uploaded yet is skipped when the dashboard is read.
 
 ```bash
 DATA_INGEST_URL=https://<preview-host> DATA_INGEST_TOKEN=... node scripts/push-history.mjs /path/to/folder
@@ -140,15 +140,26 @@ The folder contains `swt_history.json`, `ssg_history.json`, and `shi_history.jso
 
 Commissions are a separate store. `POST /api/ingest/commission` with `Authorization: Bearer <COMMISSION_INGEST_TOKEN>`. The payload shape, the `TRUE` / `FALSE` checkbox strings, and the per-rep upload rules are in [docs/COMMISSIONS_INGEST.md](docs/COMMISSIONS_INGEST.md). One upload updates the reps it names and leaves the others in place. The server keeps rows whose Admin Approved cell is `TRUE` and drops the rest.
 
-## Storage and Vercel
+## Storage and Cloudflare Pages
 
-Sales and commission each live in one private Vercel Blob object (`BLOB_READ_WRITE_TOKEN`). Readers see the previous full snapshot or the new one, not a half-written company. Historical years live in three more private blobs, one per company. A missing history blob leaves the snapshot unchanged.
+The site is a Cloudflare Pages project. Pages is the host so `dashboard.scottishgroupcompanies.com` can be one CNAME in GoDaddy while `scottishgroupcompanies.com` stays on GoDaddy nameservers. Static files come from `npm run build` into `public/`. Pages serves `/` from `index.html` and redirects `/index.html` to `/`, which is the previous clean-URL behavior. API routes are Pages Functions in `functions/` and answer with `Cache-Control: no-store`.
 
-Set these names on **Production** and **Preview**.
+Sales, commissions, and history each live in one object in the R2 bucket `swt-rep-dashboard-data`, bound as `STORAGE`. Readers see the previous full object or the new one, not a half-written company. A missing history object leaves the snapshot unchanged. The object keys are:
+
+| Key | Contents |
+| --- | --- |
+| `sgc/sales-snapshot.json` | Current SWT, SSG, and SHI snapshot |
+| `sgc/commission.json` | Commission rows |
+| `sgc/sales-history-swt.json` | SWT years through 2024 |
+| `sgc/sales-history-ssg.json` | SSG years through 2024 |
+| `sgc/sales-history-shi.json` | SHI years through 2024 |
+
+`wrangler.jsonc` is the project config: `pages_build_output_dir` is `public`, the compatibility date is `2026-12-11`, `compatibility_flags` includes `nodejs_compat`, and the R2 binding name is `STORAGE`. Create the bucket before the first deploy. Preview and production share that bucket unless `env.preview` overrides it.
+
+In the Pages project settings, set the build command to `npm run build` and the output directory to `public`. Put these names on **Production** and **Preview** as environment variables or secrets. Do not commit the values.
 
 | Name | Purpose |
 | --- | --- |
-| `BLOB_READ_WRITE_TOKEN` | Private Blob store connection |
 | `CLERK_SECRET_KEY` | Verifies Clerk session tokens |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Public Clerk key. `CLERK_PUBLISHABLE_KEY` is the fallback |
 | `DASHBOARD_CLERK_USERS` | Email allowlist. Optional `demoRep` on an admin entry |
@@ -159,9 +170,11 @@ Set these names on **Production** and **Preview**.
 | `DASHBOARD_EXCLUDE_REPS` | Optional extra non-person codes, comma-separated |
 | `DASHBOARD_SWT_REPS` | Optional comma-separated Designer names shown as SWT reps. Anyone else on SWT stays in the company total as Other/House and is omitted from SWT rep lists. SSG and SHI are unchanged. |
 
-In the Vercel dashboard, create a **private** Blob store and connect it to this project so `BLOB_READ_WRITE_TOKEN` is created. Add the other values as secrets. `DATA_STORE=memory` is for local tests only.
+Pages Functions read those names from `context.env`, then from `process.env`. `DATA_STORE=memory` is for local tests and `npm start` only. It is not a production setting.
 
 The build does not need those variables. Upload returns 503 until its token is set. The login page says sign-in is not configured until the Clerk publishable key is set.
+
+For a local Pages preview, `npm run pages:dev` after `npm run build`. Wrangler reads a gitignored `.dev.vars` file for the same names. `npm start` still serves the built site and the API with Node.
 
 ## Local
 

@@ -1,3 +1,4 @@
+import { getEnv } from "../api/lib/env.js";
 import { firstName, isExcludedRep } from "./reps.js";
 
 /** Shown for SWT sales that are not on the allowlist. Not a person and not a login. */
@@ -13,7 +14,7 @@ function norm(value) {
 
 /** Comma-separated Designer names. Empty means SWT lists every person, as before. */
 export function swtAllowlist() {
-  return String(process.env.DASHBOARD_SWT_REPS || "")
+  return getEnv("DASHBOARD_SWT_REPS")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

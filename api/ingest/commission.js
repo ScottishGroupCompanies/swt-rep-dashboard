@@ -4,6 +4,7 @@ import {
   prepareCommissionSnapshot,
   repNamesFromSnapshot,
 } from "../../src/approved-commissions.js";
+import { getEnv } from "../lib/env.js";
 import { header, readJson, vercel } from "../lib/http.js";
 import { readCommission, readSnapshot, storageMode, writeCommission } from "../lib/store.js";
 
@@ -13,7 +14,7 @@ export const config = {
 
 export async function handle(req) {
   if (req.method !== "POST") return { status: 405, body: { error: "Method not allowed." } };
-  const auth = bearerStatus(header(req, "authorization"), process.env.COMMISSION_INGEST_TOKEN);
+  const auth = bearerStatus(header(req, "authorization"), getEnv("COMMISSION_INGEST_TOKEN"));
   if (auth) {
     return { status: auth, body: { error: auth === 503 ? "Ingest is not configured." : "Unauthorized." } };
   }

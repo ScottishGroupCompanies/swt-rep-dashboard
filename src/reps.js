@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { getEnv } from "../api/lib/env.js";
 
 /** Sheet codes that are not a person. They never get a login or a personal dashboard. */
 export const NON_PERSON_CODES = ["HOO"];
@@ -36,7 +37,7 @@ export function repKey(rep) {
 }
 
 export function excludedReps() {
-  const extra = String(process.env.DASHBOARD_EXCLUDE_REPS || "")
+  const extra = getEnv("DASHBOARD_EXCLUDE_REPS")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

@@ -1,6 +1,9 @@
 node_modules/
 public/
 .vercel/
+.wrangler/
+.dev.vars
+.tmp/
 .DS_Store
 *.log
 logins.local.json

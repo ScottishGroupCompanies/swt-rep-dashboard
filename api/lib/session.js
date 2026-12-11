@@ -1,4 +1,5 @@
 import { readClerkViewer } from "./clerk.js";
+import { getEnv } from "./env.js";
 import { header } from "./http.js";
 
 const COOKIE = "sgc_session";
@@ -10,7 +11,7 @@ export function clearCookie({ secure }) {
 }
 
 export function requestIsSecure(req) {
-  if (process.env.VERCEL === "1") return true;
+  if (getEnv("VERCEL") === "1") return true;
   const proto = header(req, "x-forwarded-proto");
   return proto.split(",")[0].trim() === "https";
 }

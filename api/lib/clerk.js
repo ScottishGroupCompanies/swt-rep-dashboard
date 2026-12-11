@@ -1,4 +1,5 @@
 import { createClerkClient, verifyToken } from "@clerk/backend";
+import { getEnv } from "./env.js";
 import { header } from "./http.js";
 import { isExcludedRep } from "../../src/reps.js";
 
@@ -30,7 +31,7 @@ export function setClerkDepsForTests(next) {
 }
 
 function userMap() {
-  const raw = process.env.DASHBOARD_CLERK_USERS;
+  const raw = getEnv("DASHBOARD_CLERK_USERS");
   if (!raw || !String(raw).trim()) return null;
   let parsed;
   try {
@@ -101,7 +102,7 @@ function cookieToken(req) {
 }
 
 function clerkReady() {
-  const secret = String(process.env.CLERK_SECRET_KEY || "").trim();
+  const secret = getEnv("CLERK_SECRET_KEY").trim();
   const map = userMap();
   if (!secret || !map) return null;
   return { secret, map };

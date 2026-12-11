@@ -1,4 +1,4 @@
-import { get, put } from "@vercel/blob";
+import { getBinding, getEnv } from "./env.js";
 
 const SALES_PATH = "sgc/sales-snapshot.json";
 const COMMISSION_PATH = "sgc/commission.json";
@@ -24,9 +24,15 @@ const memory = {
   history: { swt: null, ssg: null, shi: null },
 };
 
+function r2Bucket() {
+  const bucket = getBinding("STORAGE");
+  if (!bucket || typeof bucket.get !== "function" || typeof bucket.put !== "function") return null;
+  return bucket;
+}
+
 export function storageMode() {
-  if (process.env.DATA_STORE === "memory") return "memory";
-  if (process.env.BLOB_READ_WRITE_TOKEN) return "blob";
+  if (getEnv("DATA_STORE") === "memory") return "memory";
+  if (r2Bucket()) return "r2";
   return "unconfigured";
 }
 
@@ -42,32 +48,26 @@ function unconfigured() {
   throw error;
 }
 
-async function readBlob(pathname) {
-  try {
-    const result = await get(pathname, { access: "private", useCache: false });
-    if (!result || result.statusCode !== 200 || !result.stream) return null;
-    const text = await new Response(result.stream).text();
-    return JSON.parse(text);
-  } catch (error) {
-    if (error?.name === "BlobNotFoundError") return null;
-    throw error;
-  }
+async function readR2(pathname) {
+  const object = await r2Bucket().get(pathname);
+  if (!object) return null;
+  const text = await object.text();
+  return JSON.parse(text);
 }
 
-async function writeBlob(pathname, value) {
-  await put(pathname, JSON.stringify(value), {
-    access: "private",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    contentType: "application/json",
-    cacheControlMaxAge: 60,
+async function writeR2(pathname, value) {
+  await r2Bucket().put(pathname, JSON.stringify(value), {
+    httpMetadata: {
+      contentType: "application/json",
+      cacheControl: "max-age=60",
+    },
   });
 }
 
 export async function readSnapshot() {
   if (storageMode() === "memory") return memory.snapshot;
-  if (storageMode() !== "blob") unconfigured();
-  return readBlob(SALES_PATH);
+  if (storageMode() !== "r2") unconfigured();
+  return readR2(SALES_PATH);
 }
 
 export async function writeSnapshot(snapshot) {
@@ -75,15 +75,15 @@ export async function writeSnapshot(snapshot) {
     memory.snapshot = snapshot;
     return;
   }
-  if (storageMode() !== "blob") unconfigured();
-  await writeBlob(SALES_PATH, snapshot);
+  if (storageMode() !== "r2") unconfigured();
+  await writeR2(SALES_PATH, snapshot);
 }
 
 export async function readHistory(company) {
   const key = historyKey(company);
   if (storageMode() === "memory") return memory.history[key];
-  if (storageMode() !== "blob") unconfigured();
-  return readBlob(historyPath(key));
+  if (storageMode() !== "r2") unconfigured();
+  return readR2(historyPath(key));
 }
 
 export async function writeHistory(company, history) {
@@ -92,8 +92,8 @@ export async function writeHistory(company, history) {
     memory.history[key] = history;
     return;
   }
-  if (storageMode() !== "blob") unconfigured();
-  await writeBlob(historyPath(key), history);
+  if (storageMode() !== "r2") unconfigured();
+  await writeR2(historyPath(key), history);
 }
 
 export async function readHistoryAll() {
@@ -103,8 +103,8 @@ export async function readHistoryAll() {
 
 export async function readCommission() {
   if (storageMode() === "memory") return memory.commission;
-  if (storageMode() !== "blob") unconfigured();
-  return readBlob(COMMISSION_PATH);
+  if (storageMode() !== "r2") unconfigured();
+  return readR2(COMMISSION_PATH);
 }
 
 export async function writeCommission(snapshot) {
@@ -112,8 +112,8 @@ export async function writeCommission(snapshot) {
     memory.commission = snapshot;
     return;
   }
-  if (storageMode() !== "blob") unconfigured();
-  await writeBlob(COMMISSION_PATH, snapshot);
+  if (storageMode() !== "r2") unconfigured();
+  await writeR2(COMMISSION_PATH, snapshot);
 }
 
 export function memoryCommission() {

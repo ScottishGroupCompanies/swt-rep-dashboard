@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "swt-rep-dashboard",
+  // Cloudflare Pages so dashboard.scottishgroupcompanies.com can be a single
+  // CNAME in GoDaddy. The scottishgroupcompanies.com zone stays on GoDaddy.
+  "pages_build_output_dir": "public",
+  "compatibility_date": "2026-12-11",
+  "compatibility_flags": ["nodejs_compat"],
+  "r2_buckets": [
+    {
+      "binding": "STORAGE",
+      "bucket_name": "swt-rep-dashboard-data"
+    }
+  ]
+}

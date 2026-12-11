@@ -1,7 +1,8 @@
+import { getEnv } from "../lib/env.js";
 import { vercel } from "../lib/http.js";
 
 export function publishableKey() {
-  return String(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || process.env.CLERK_PUBLISHABLE_KEY || "").trim();
+  return getEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY").trim() || getEnv("CLERK_PUBLISHABLE_KEY").trim();
 }
 
 export async function handle(req) {

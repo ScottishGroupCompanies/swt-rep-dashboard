@@ -1,5 +1,6 @@
 import { bearerStatus } from "../../src/auth.js";
 import { prepareHistory, prepareSnapshot } from "../../src/sales.js";
+import { getEnv } from "../lib/env.js";
 import { header, queryOf, readJson, vercel } from "../lib/http.js";
 import { storageMode, writeHistory, writeSnapshot } from "../lib/store.js";
 
@@ -9,7 +10,7 @@ export const config = {
 
 export async function handle(req) {
   if (req.method !== "POST") return { status: 405, body: { error: "Method not allowed." } };
-  const auth = bearerStatus(header(req, "authorization"), process.env.DATA_INGEST_TOKEN);
+  const auth = bearerStatus(header(req, "authorization"), getEnv("DATA_INGEST_TOKEN"));
   if (auth) {
     return { status: auth, body: { error: auth === 503 ? "Ingest is not configured." : "Unauthorized." } };
   }
