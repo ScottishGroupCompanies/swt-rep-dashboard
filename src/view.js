@@ -1,7 +1,7 @@
 import { commissionView, isJennyName, jennySalesJobs, JENNY_REP, repHasCommission, sameRep } from "./approved-commissions.js";
 import { change } from "./compare.js";
 import { compareReps } from "./rep-compare.js";
-import { COMPANIES, companyLabel, firstName, isExcludedRep, repKey } from "./reps.js";
+import { COMPANIES, companyLabel, firstName, isExcludedRep, isUnmatchedInitialCode, repKey } from "./reps.js";
 import { hideKatie, isHouseSwtRep, OTHER_HOUSE, repLabel } from "./swt-reps.js";
 import { allJobs, dollars, monthLabel, sumCents } from "./sales.js";
 import { buildSgcReport } from "./sgc.js";
@@ -108,7 +108,7 @@ function ranked(jobs, pick, limit) {
   return [...all.slice(0, limit).map(asDollars), asDollars(rest)];
 }
 
-function leaderboard(jobs, snapshot, company, year) {
+export function leaderboard(jobs, snapshot, company, year) {
   const active = activeByRep(snapshot, company);
   const names = new Set(active.keys());
   for (const job of jobs) {
@@ -119,7 +119,11 @@ function leaderboard(jobs, snapshot, company, year) {
   const rows = [];
   for (const rep of names) {
     const mine = jobs.filter((job) => job.company === company && job.rep === rep && job.year === year);
-    if (company === "SWT" && isHouseSwtRep(rep)) {
+    // Unmatched initials share the non-clickable Other/House row. HOO stays its own
+    // row because it is already a non-person code, not a former named rep.
+    const foldIntoHouse =
+      (company === "SWT" && isHouseSwtRep(rep)) || (isUnmatchedInitialCode(rep) && !isExcludedRep(rep));
+    if (foldIntoHouse) {
       houseJobs += mine.length;
       houseCents += sumCents(mine);
       continue;
@@ -284,11 +288,11 @@ export function buildCareer(jobs, options = {}) {
   return series;
 }
 
-function careerReps(jobs, company) {
+export function careerReps(jobs, company) {
   const buckets = new Map();
   const include = new Set();
   for (const job of jobs) {
-    if (!job.rep || isExcludedRep(job.rep)) continue;
+    if (!job.rep || isExcludedRep(job.rep) || isUnmatchedInitialCode(job.rep)) continue;
     if (company === "SWT" && isHouseSwtRep(job.rep)) continue;
     const list = buckets.get(job.rep) || [];
     list.push(job);
