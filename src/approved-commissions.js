@@ -5,6 +5,7 @@
  * Amounts are integer cents.
  */
 import { canonicalDate } from "./months.js";
+import { asOfDay, denverToday, groupPayouts, paidDate, payoutState, totalsFromPublic } from "./payouts.js";
 import { firstName } from "./reps.js";
 import { allJobs } from "./sales.js";
 import { hideKatie, repLabel } from "./swt-reps.js";
@@ -276,12 +277,20 @@ function pushRow(bucket, rep, row) {
   else bucket.pending += 1;
 }
 
+function readPayout(raw, datePos, checkPos, paidPos) {
+  const date = paidDate(cell(raw, datePos)) || paidDate(cell(raw, paidPos)) || null;
+  const legacy = !date && [cell(raw, datePos), cell(raw, checkPos), cell(raw, paidPos)].some((value) => checked(value));
+  return { date, paid: Boolean(date) || legacy };
+}
+
 function paidFlags(raw, located) {
-  const dated = (position) => position >= 0 && Boolean(dateSold(cell(raw, position)));
-  const ticked = (position) => position >= 0 && checked(cell(raw, position));
+  const first = readPayout(raw, located.firstPaidDate, located.firstPaidCheck, located.paid?.firstPaid);
+  const second = readPayout(raw, located.secondPaidDate, located.secondPaidCheck, located.paid?.secondPaid);
   return {
-    first_paid: dated(located.firstPaidDate) || ticked(located.firstPaidCheck) || ticked(located.paid?.firstPaid),
-    second_paid: dated(located.secondPaidDate) || ticked(located.secondPaidCheck) || ticked(located.paid?.secondPaid),
+    first_paid_date: first.date,
+    first_paid: first.paid,
+    second_paid_date: second.date,
+    second_paid: second.paid,
   };
 }
 
@@ -327,8 +336,10 @@ function sheetRow(raw, located, company, year, tab) {
     job_total: moneyCents(cell(raw, index.job_total)),
     total_comm: moneyCents(cell(raw, index.total_comm)),
     first_commission: moneyCents(cell(raw, index.first_commission)),
+    first_paid_date: paid.first_paid_date,
     first_paid: paid.first_paid,
     second_commission: moneyCents(cell(raw, index.second_commission)),
+    second_paid_date: paid.second_paid_date,
     second_paid: paid.second_paid,
     validated: checked(cell(raw, index.validated)),
     notes: clip(cell(raw, index.notes), 1000),
@@ -392,9 +403,20 @@ function readSheets(rep, sheets, where, bucket, errors) {
   });
 }
 
+function normalizedPayout(raw, which) {
+  const camel = which === "first" ? "first" : "second";
+  const dateRaw = raw[`${which}_paid_date`] ?? raw[`${camel}PaidDate`];
+  const flagRaw = raw[`${which}_paid`] ?? raw[`${camel}Paid`];
+  const date = paidDate(dateRaw) || paidDate(flagRaw) || null;
+  const legacy = !date && checked(flagRaw);
+  return { date, paid: Boolean(date) || legacy };
+}
+
 function normalizedRow(raw, company) {
   const year = yearOf(raw.year, raw.tab);
   const tab = clip(raw.tab, 40) || (year ? `${company} ${year}` : company);
+  const first = normalizedPayout(raw, "first");
+  const second = normalizedPayout(raw, "second");
   return {
     company,
     year,
@@ -406,9 +428,11 @@ function normalizedRow(raw, company) {
     job_total: moneyCents(raw.job_total ?? raw.jobTotal),
     total_comm: moneyCents(raw.total_comm ?? raw.totalComm),
     first_commission: moneyCents(raw.first_commission ?? raw.firstCommission),
-    first_paid: checked(raw.first_paid ?? raw.firstPaid),
+    first_paid_date: first.date,
+    first_paid: first.paid,
     second_commission: moneyCents(raw.second_commission ?? raw.secondCommission),
-    second_paid: checked(raw.second_paid ?? raw.secondPaid),
+    second_paid_date: second.date,
+    second_paid: second.paid,
     validated: checked(raw.validated),
     notes: clip(raw.notes, 1000),
     admin_approved: checked(raw.admin_approved ?? raw.adminApproved),
@@ -526,25 +550,10 @@ function sumCents(rows, field) {
   return rows.reduce((total, row) => total + (Number(row[field]) || 0), 0);
 }
 
-function totals(rows) {
-  let paid = 0;
-  let unpaid = 0;
-  for (const row of rows) {
-    paid += row.first_paid ? Number(row.first_commission) || 0 : 0;
-    unpaid += row.first_paid ? 0 : Number(row.first_commission) || 0;
-    paid += row.second_paid ? Number(row.second_commission) || 0 : 0;
-    unpaid += row.second_paid ? 0 : Number(row.second_commission) || 0;
-  }
-  return {
-    approved: dollars(sumCents(rows, "total_comm")),
-    paid: dollars(paid),
-    unpaid: dollars(unpaid),
-    count: rows.length,
-  };
-}
-
-function publicRow(row) {
-  return {
+function toPublic(row, today, includeRep) {
+  const first = payoutState(row.first_paid_date, row.first_paid, today);
+  const second = payoutState(row.second_paid_date, row.second_paid, today);
+  const publicRow = {
     company: row.company,
     year: row.year || "",
     tab: row.tab || "",
@@ -554,12 +563,18 @@ function publicRow(row) {
     jobTotal: dollars(row.job_total),
     totalComm: dollars(row.total_comm),
     firstCommission: dollars(row.first_commission),
-    firstPaid: Boolean(row.first_paid),
+    firstPaidDate: first.date,
+    firstStatus: first.status,
+    firstPaid: first.status === "paid",
     secondCommission: dollars(row.second_commission),
-    secondPaid: Boolean(row.second_paid),
+    secondPaidDate: second.date,
+    secondStatus: second.status,
+    secondPaid: second.status === "paid",
     validated: Boolean(row.validated),
     notes: hideKatie(row.notes || ""),
   };
+  if (includeRep) publicRow.name = repLabel(row.rep, row.company) || "";
+  return publicRow;
 }
 
 function sortRows(rows) {
@@ -630,7 +645,7 @@ export function repHasCommission(store, repName) {
   return rowsForRep(store, repName).length > 0;
 }
 
-function groupReps(rows) {
+function groupReps(rows, today) {
   const map = new Map();
   for (const row of rows) {
     const name = repLabel(row.rep, row.company) || "Rep";
@@ -640,17 +655,21 @@ function groupReps(rows) {
   }
   return [...map.values()]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((entry) => ({
-      name: entry.name,
-      totals: totals(entry.rows),
-      rows: sortRows(entry.rows).map(publicRow),
-    }));
+    .map((entry) => {
+      const publicRows = sortRows(entry.rows).map((row) => toPublic(row, today, false));
+      return {
+        name: entry.name,
+        totals: totalsFromPublic(publicRows),
+        rows: publicRows,
+      };
+    });
 }
 
-function companyBlock(rows, company, grouped) {
+function companyBlock(rows, company, grouped, today) {
   const mine = sortRows(rows.filter((row) => row.company === company));
-  const block = { totals: totals(mine), rows: mine.map(publicRow) };
-  if (grouped) block.reps = groupReps(mine);
+  const publicRows = mine.map((row) => toPublic(row, today, false));
+  const block = { totals: totalsFromPublic(publicRows), rows: publicRows };
+  if (grouped) block.reps = groupReps(mine, today);
   return block;
 }
 
@@ -678,16 +697,20 @@ export function commissionView(store, repName, options = {}) {
   const all = Boolean(options.all) && !repName;
   if (!repName && !all) return { status: "pick_rep" };
   if (store?.unavailable) return { status: "unavailable" };
+  const today = asOfDay(options.today || denverToday());
   const rows = all ? rowsForAll(store) : rowsForRep(store, repName);
   const approved = rows.filter(isApproved);
   const pending = rows.filter((row) => !isApproved(row));
+  const publicRows = sortRows(approved).map((row) => toPublic(row, today, all));
   return {
     status: "ready",
     scope: all ? "all" : "rep",
+    asOf: today,
     updatedAt: store?.updated_at || null,
-    totals: totals(approved),
-    swt: companyBlock(approved, "SWT", all),
-    ssg: companyBlock(approved, "SSG", all),
+    totals: totalsFromPublic(publicRows),
+    schedule: groupPayouts(publicRows),
+    swt: companyBlock(approved, "SWT", all, today),
+    ssg: companyBlock(approved, "SSG", all, today),
     pending: pendingView(pending, all),
   };
 }
@@ -705,9 +728,11 @@ function cleanStoredRow(row) {
     job_total: Number(row.job_total) || 0,
     total_comm: Number(row.total_comm) || 0,
     first_commission: Number(row.first_commission) || 0,
-    first_paid: Boolean(row.first_paid),
+    first_paid_date: paidDate(row.first_paid_date),
+    first_paid: Boolean(row.first_paid) || Boolean(paidDate(row.first_paid_date)),
     second_commission: Number(row.second_commission) || 0,
-    second_paid: Boolean(row.second_paid),
+    second_paid_date: paidDate(row.second_paid_date),
+    second_paid: Boolean(row.second_paid) || Boolean(paidDate(row.second_paid_date)),
     validated: Boolean(row.validated),
     notes: clip(row.notes, 1000),
     admin_approved: row.admin_approved !== false,

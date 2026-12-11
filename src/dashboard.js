@@ -1,10 +1,10 @@
+import { renderCommissionPage } from "./commission-page.js";
 import { change, comparePeriods, orientPeriods, periodChange, presets, topStates, typeRows } from "./compare.js";
-import { currentMonthKey, monthCommission, monthOptions } from "./commission-months.js";
 import { canonicalMonth } from "./months.js";
 import { compareReps, periodLabel } from "./rep-compare.js";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-const view = { company: null, year: null, rep: null, mode: "admin" };
+const view = { company: null, year: null, rep: null, mode: "admin", commissionYear: "all", commissionMonth: "" };
 let careerRep = "";
 let careerCompany = "all";
 const VIEW_KEY = "sgc-dashboard-view";
@@ -544,8 +544,8 @@ function render(data) {
       : `${data.viewer} · ${data.companyLabel || "Sales"}`;
   document.getElementById("pageSub").textContent = onCommissions
     ? data.commission?.scope === "all"
-      ? "Admin-approved commissions for every rep · SWT and SSG are listed separately"
-      : "Admin-approved commissions · SWT and SSG are listed separately"
+      ? "Paid, scheduled, and unpaid commissions for every rep · SWT and SSG are listed separately"
+      : "Paid, scheduled, and unpaid commissions · SWT and SSG are listed separately"
     : data.sgc
         ? `All companies · sheet ${data.year || "—"} vs ${data.summary?.priorYear || "prior"}`
         : data.empty
@@ -634,180 +634,15 @@ function render(data) {
   }
 }
 
-function paidPill(paid) {
-  return paid ? `<span class="pill ok">Paid</span>` : `<span class="pill warn">Unpaid</span>`;
-}
-
-function commissionTable(rows) {
-  if (!rows.length) return `<p class="notice">No admin-approved rows.</p>`;
-  return `<div class="scroll"><table class="jobs"><thead><tr>
-    <th>Year</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th>
-    <th>1st commission</th><th></th><th>2nd commission</th><th></th><th>Validated</th><th>Notes</th>
-  </tr></thead><tbody>${rows
-    .map(
-      (row) => `<tr>
-        <td>${esc(row.year || "—")}</td>
-        <td>${esc(row.jobNo || "—")}</td>
-        <td>${esc(row.client || "—")}</td>
-        <td>${esc(row.date || "—")}</td>
-        <td class="money">${money.format(row.jobTotal || 0)}</td>
-        <td class="money">${money.format(row.totalComm || 0)}</td>
-        <td class="money">${money.format(row.firstCommission || 0)}</td>
-        <td>${paidPill(row.firstPaid)}</td>
-        <td class="money">${money.format(row.secondCommission || 0)}</td>
-        <td>${paidPill(row.secondPaid)}</td>
-        <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>
-        <td>${esc(row.notes || "")}</td>
-      </tr>`,
-    )
-    .join("")}</tbody></table></div>`;
-}
-
-function commissionKpis(totals) {
-  const row = totals || { approved: 0, paid: 0, unpaid: 0, count: 0 };
-  const label = `${row.count} admin-approved row${row.count === 1 ? "" : "s"}`;
-  return `<section class="kpi-grid">
-    <article class="kpi accent"><div class="label">Approved commission</div><div class="value">${money.format(row.approved || 0)}</div><div class="hint">${label}</div></article>
-    <article class="kpi"><div class="label">Paid</div><div class="value">${money.format(row.paid || 0)}</div><div class="hint">1st and 2nd amounts marked Comm Paid</div></article>
-    <article class="kpi"><div class="label">Unpaid</div><div class="value">${money.format(row.unpaid || 0)}</div><div class="hint">1st and 2nd amounts not marked paid</div></article>
-  </section>`;
-}
-
-function commissionCaption(totals) {
-  const row = totals || { approved: 0, paid: 0, unpaid: 0, count: 0 };
-  return `${row.count} approved · ${money.format(row.approved || 0)} commission · ${money.format(row.paid || 0)} paid · ${money.format(row.unpaid || 0)} unpaid`;
-}
-
-function commissionCompany(title, block, scope) {
-  const data = block || { totals: { approved: 0, paid: 0, unpaid: 0, count: 0 }, rows: [], reps: [] };
-  const groups = scope === "all" ? data.reps || [] : [];
-  const body = scope === "all"
-    ? groups.length
-      ? groups
-          .map(
-            (group) => `<h3>${esc(group.name)}</h3><p class="caption">${commissionCaption(group.totals)}</p>${commissionTable(group.rows || [])}`,
-          )
-          .join("")
-      : `<p class="notice">No admin-approved rows.</p>`
-    : commissionTable(data.rows || []);
-  return `<section class="card"><h2>${esc(title)}</h2>
-    <p class="caption">${commissionCaption(data.totals)}</p>
-    ${body}
-  </section>`;
-}
-
-function pendingCard(commission) {
-  const pending = commission.pending || { count: 0, totalComm: 0, jobTotal: 0, rows: [] };
-  const showRep = commission.scope === "all";
-  const count = pending.count || 0;
-  const caption = count
-    ? `${count} row${count === 1 ? "" : "s"} · ${money.format(pending.totalComm || 0)} total comm · ${money.format(pending.jobTotal || 0)} job total · not included in the approved totals`
-    : "No rows are waiting for admin approval.";
-  const table = count
-    ? `<div class="scroll"><table class="jobs"><thead><tr>
-        ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th><th>Validated</th>
-      </tr></thead><tbody>${(pending.rows || [])
-        .map(
-          (row) => `<tr>
-            ${showRep ? `<td>${esc(row.name || "")}</td>` : ""}
-            <td>${esc(row.company || "")}</td>
-            <td>${esc(row.jobNo || "—")}</td>
-            <td>${esc(row.client || "—")}</td>
-            <td>${esc(row.date || "No date")}</td>
-            <td class="money">${money.format(row.jobTotal || 0)}</td>
-            <td class="money">${money.format(row.totalComm || 0)}</td>
-            <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>
-          </tr>`,
-        )
-        .join("")}</tbody></table></div>`
-    : `<p class="notice">${caption}</p>`;
-  return `<section class="card" id="pendingApproval"><h2>Pending admin approval</h2>
-    ${count ? `<p class="caption">${caption}</p>${table}` : table}
-  </section>`;
-}
-
-function approvedRows(commission) {
-  const rows = [];
-  for (const company of ["swt", "ssg"]) {
-    const block = commission?.[company];
-    if (!block) continue;
-    if (commission.scope === "all" && block.reps?.length) {
-      for (const group of block.reps) {
-        for (const row of group.rows || []) rows.push({ ...row, company: row.company || company.toUpperCase(), name: group.name });
-      }
-    } else {
-      for (const row of block.rows || []) rows.push({ ...row, company: row.company || company.toUpperCase() });
-    }
-  }
-  return rows;
-}
-
-function monthJobRows(summary, showRep) {
-  if (!summary.jobs.length) return `<p class="notice">No admin-approved jobs in ${esc(summary.label)}.</p>`;
-  return `<div class="scroll"><table class="jobs"><thead><tr>
-    ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Total comm</th>
-  </tr></thead><tbody>${summary.jobs
-    .map(
-      (row) => `<tr>
-        ${showRep ? `<td>${esc(row.name || "")}</td>` : ""}
-        <td>${esc(row.company || "")}</td>
-        <td>${esc(row.jobNo || "—")}</td>
-        <td>${esc(row.client || "—")}</td>
-        <td>${esc(row.date || "—")}</td>
-        <td class="money">${money.format(row.totalComm || 0)}</td>
-      </tr>`,
-    )
-    .join("")}</tbody></table></div>`;
-}
-
-function monthBody(commission, key, undated) {
-  const summary = monthCommission(approvedRows(commission), commission.pending?.rows || [], key);
-  const showRep = commission.scope === "all";
-  const note = key === "undated"
-    ? `<p class="muted-line">These approved jobs have a missing or unreadable Date Sold, so they are not included in a month.</p>`
-    : undated
-      ? `<p class="muted-line">${undated} approved job${undated === 1 ? "" : "s"} have no usable Date Sold and are listed under “No date sold”.</p>`
-      : "";
-  const pending = summary.pendingCount
-    ? `<p class="muted-line">${key === "undated" ? "Pending with no date sold" : "Pending this month"}: ${money.format(summary.pending)} · ${summary.pendingCount} job${summary.pendingCount === 1 ? "" : "s"} · not in the total</p>`
-    : "";
-  return `<div class="month-kpis">
-      <article class="kpi accent"><div class="label">Approved commission</div><div class="value">${money.format(summary.approved)}</div><div class="hint">${summary.count} job${summary.count === 1 ? "" : "s"} in ${esc(summary.label)}</div></article>
-      <article class="kpi"><div class="label">Scottish Window Tinting</div><div class="value">${money.format(summary.swt.approved)}</div><div class="hint">${summary.swt.count} job${summary.swt.count === 1 ? "" : "s"}</div></article>
-      <article class="kpi"><div class="label">Scottish Stained Glass</div><div class="value">${money.format(summary.ssg.approved)}</div><div class="hint">${summary.ssg.count} job${summary.ssg.count === 1 ? "" : "s"}</div></article>
-    </div>
-    ${monthJobRows(summary, showRep)}
-    ${pending}
-    ${note}`;
-}
-
-function commissionMonthCard(data) {
-  const commission = data.commission || {};
-  const approved = approvedRows(commission);
-  const options = monthOptions(approved, new Date(), commission.pending?.rows || []);
-  const current = currentMonthKey(new Date());
-  const selected = options.some((option) => option.key === view.commissionMonth) ? view.commissionMonth : current;
-  view.commissionMonth = selected;
-  const undated = approved.filter((row) => !/^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ""))).length;
-  return `<section class="card" id="commissionMonthCard"><h2>Monthly commission</h2>
-    <p class="caption">Approved commission by Date Sold, SWT and SSG together. Pending rows are not included.</p>
-    <label class="month-field"><span>Month</span><select id="commissionMonth" class="month-select">${options
-      .map((option) => `<option value="${esc(option.key)}"${option.key === selected ? " selected" : ""}>${esc(option.label)}</option>`)
-      .join("")}</select></label>
-    <div id="commissionMonthBody">${monthBody(commission, selected, undated)}</div>
-  </section>`;
-}
-
 function commissionPage(data) {
-  const commission = data.commission || {};
-  const count = commission.totals?.count || 0;
-  const scope = commission.scope === "all" ? "all" : "rep";
-  return `${commissionMonthCard(data)}
-    ${commissionKpis(commission.totals)}
-    ${count ? "" : `<section class="card"><h2>Commissions</h2><p class="notice">No admin-approved commissions yet.</p></section>`}
-    ${commissionCompany("Scottish Window Tinting", commission.swt, scope)}
-    ${commissionCompany("Scottish Stained Glass", commission.ssg, scope)}
-    ${pendingCard(commission)}`;
+  const rendered = renderCommissionPage(data.commission || {}, {
+    year: view.commissionYear || "all",
+    month: view.commissionMonth || "",
+    now: new Date(),
+  });
+  view.commissionYear = rendered.year;
+  view.commissionMonth = rendered.month;
+  return rendered.html;
 }
 
 function drawCharts(data) {
@@ -1343,14 +1178,10 @@ document.body.addEventListener("click", (event) => {
 });
 
 document.body.addEventListener("change", (event) => {
-  if (event.target.id === "commissionMonth" && !rendering && current) {
-    view.commissionMonth = event.target.value;
-    const body = document.getElementById("commissionMonthBody");
-    if (body) {
-      const approved = approvedRows(current.commission || {});
-      const undated = approved.filter((row) => !/^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ""))).length;
-      body.innerHTML = monthBody(current.commission || {}, event.target.value, undated);
-    }
+  if ((event.target.id === "commissionMonth" || event.target.id === "commissionYear") && !rendering && current) {
+    if (event.target.id === "commissionMonth") view.commissionMonth = event.target.value;
+    if (event.target.id === "commissionYear") view.commissionYear = event.target.value;
+    render(current);
     return;
   }
   if (event.target.id === "careerRep" && !rendering && current) {

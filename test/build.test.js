@@ -8,12 +8,13 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.equal(result.status, 0, result.stderr || result.stdout);
 
   const names = await readdir(new URL("../public/", import.meta.url));
-  assert.deepEqual(names.sort(), ["commission-months.js", "compare.js", "dashboard.js", "favicon.svg", "index.html", "months.js", "rep-compare.js"]);
+  assert.deepEqual(names.sort(), ["commission-months.js", "commission-page.js", "compare.js", "dashboard.js", "favicon.svg", "index.html", "months.js", "payouts.js", "rep-compare.js"]);
 
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const client = await readFile(new URL("../public/dashboard.js", import.meta.url), "utf8");
+  const commissions = await readFile(new URL("../public/commission-page.js", import.meta.url), "utf8");
   const favicon = await readFile(new URL("../public/favicon.svg", import.meta.url), "utf8");
-  const published = `${html}\n${client}`;
+  const published = `${html}\n${client}\n${commissions}`;
   assert.match(html, /SCOTTISH/);
   assert.match(html, /GROUP COMPANIES/);
   assert.equal(html.includes('id="name"'), false);
@@ -21,8 +22,12 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.equal(html.includes("Use access code instead"), false);
   assert.match(html, /id="viewSwitch"/);
   assert.match(favicon, /#1B2A4A/);
-  assert.match(client, /No admin-approved commissions yet/);
-  assert.match(client, /Pending admin approval/);
+  assert.match(commissions, /No admin-approved commissions yet/);
+  assert.match(commissions, /Pending admin approval/);
+  assert.match(commissions, /Scheduled \/ Upcoming/);
+  assert.match(commissions, /Payout Schedule/);
+  assert.match(commissions, /Unpaid · Date TBD/);
+  assert.match(client, /commissionYear/);
   assert.match(client, /data-section="commissions"/);
   assert.match(client, /data-preset="month"/);
   assert.match(html, /border-radius: 999px/);

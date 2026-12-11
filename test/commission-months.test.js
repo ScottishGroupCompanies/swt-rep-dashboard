@@ -45,6 +45,21 @@ test("the selector lists every month of the current year plus earlier months wit
   assert.equal(options.at(-1).label, "No date sold");
   assert.equal(monthCommission([], [], "2026-06").approved, 0);
   assert.equal(monthCommission([], [], "2026-06").count, 0);
+
+  const only2025 = monthOptions(
+    [
+      { date: "2026-03-02", totalComm: 30, company: "SWT" },
+      { date: "2025-11-01", totalComm: 8, company: "SSG" },
+      { date: "", totalComm: 4, company: "SWT" },
+    ],
+    now,
+    [],
+    "2025",
+  );
+  assert.equal(only2025.some((option) => option.key.startsWith("2026")), false);
+  assert.equal(only2025[0].key, "2025-12");
+  assert.equal(only2025.at(-1).key, "undated");
+  assert.equal(only2025.some((option) => option.key === "2025-11"), true);
 });
 
 test("a month totals approved commission only and splits SWT and SSG", () => {

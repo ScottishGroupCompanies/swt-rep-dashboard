@@ -335,7 +335,8 @@ function comparisonFromQuery(query, jobs, roster) {
   return compareReps(jobs, { reps, periods });
 }
 
-export function buildDashboard(snapshot, session, query, commissionStore = null) {
+export function buildDashboard(snapshot, session, query, commissionStore = null, options = {}) {
+  const today = options.today;
   snapshot = withJennySales(snapshot, commissionStore);
   if (query.compare && session.role !== "admin") {
     return { status: 403, body: { error: "Rep comparisons are admin only." } };
@@ -370,6 +371,7 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
         companies: [],
         commission: commissionView(commissionStore, commissionRep, {
           all: session.role === "admin" && !commissionRep,
+          today,
         }),
         message: "No sales are assigned to this login yet.",
       },
@@ -405,7 +407,7 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
         years,
         generatedAt: generated || snapshot.updated_at || null,
         summary: buildSgcReport(jobs, year),
-        commission: commissionView(commissionStore, null, { all: true }),
+        commission: commissionView(commissionStore, null, { all: true, today }),
       },
     };
   }
@@ -485,6 +487,7 @@ export function buildDashboard(snapshot, session, query, commissionStore = null)
       jobs: responseJobs(scope, year, priorYear),
       commission: commissionView(commissionStore, commissionRep, {
         all: session.role === "admin" && !commissionRep,
+        today,
       }),
     },
   };

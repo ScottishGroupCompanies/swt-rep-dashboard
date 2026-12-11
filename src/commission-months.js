@@ -72,22 +72,24 @@ export function monthCommission(approvedRows, pendingRows, key) {
   };
 }
 
-export function monthOptions(approvedRows, now = new Date(), pendingRows = []) {
+export function monthOptions(approvedRows, now = new Date(), pendingRows = [], year = "") {
   const current = currentMonthKey(now);
-  const year = current.slice(0, 4);
+  const focus = /^\d{4}$/.test(String(year || "")) ? String(year) : "";
+  const baseYear = focus || current.slice(0, 4);
   const keys = new Set();
   for (let month = 1; month <= 12; month += 1) {
-    keys.add(`${year}-${String(month).padStart(2, "0")}`);
+    keys.add(`${baseYear}-${String(month).padStart(2, "0")}`);
   }
   let undated = 0;
+  const keep = (key) => !focus || key.startsWith(`${focus}-`);
   for (const row of approvedRows || []) {
     const key = soldMonth(row.date);
-    if (key) keys.add(key);
-    else undated += 1;
+    if (key && keep(key)) keys.add(key);
+    else if (!key) undated += 1;
   }
   for (const row of pendingRows || []) {
     const key = soldMonth(row.date);
-    if (key) keys.add(key);
+    if (key && keep(key)) keys.add(key);
   }
   const options = [...keys].sort((a, b) => b.localeCompare(a)).map((key) => ({ key, label: monthLabel(key) }));
   if (undated) options.push({ key: "undated", label: monthLabel("undated") });
