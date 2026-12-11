@@ -1,0 +1,328 @@
+import { monthCommission, monthOptions } from "./commission-months.js";
+import { isSectionOpen, LIST_LIMITS, listFooter, readListVisible } from "./dashboard.js";
+import { formatPayoutDate, groupPayouts, totalsFromPublic } from "./payouts.js";
+
+const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[ch]));
+}
+
+function inYear(row, year) {
+  return year === "all" || String(row?.year || "") === year;
+}
+
+function sumDollars(rows, field) {
+  return rows.reduce((total, row) => total + Math.round((Number(row[field]) || 0) * 100), 0) / 100;
+}
+
+export function commissionYears(commission) {
+  const years = new Set();
+  const add = (row) => {
+    if (/^\d{4}$/.test(String(row?.year || ""))) years.add(String(row.year));
+  };
+  for (const company of ["swt", "ssg"]) {
+    for (const row of commission?.[company]?.rows || []) add(row);
+    for (const group of commission?.[company]?.reps || []) {
+      for (const row of group.rows || []) add(row);
+    }
+  }
+  for (const row of commission?.pending?.rows || []) add(row);
+  return [...years].sort((a, b) => b.localeCompare(a));
+}
+
+function approvedRows(commission) {
+  const rows = [];
+  for (const company of ["swt", "ssg"]) {
+    const block = commission?.[company];
+    if (!block) continue;
+    if (commission.scope === "all" && block.reps?.length) {
+      for (const group of block.reps) {
+        for (const row of group.rows || []) rows.push({ ...row, company: row.company || company.toUpperCase(), name: row.name || group.name });
+      }
+    } else {
+      for (const row of block.rows || []) rows.push({ ...row, company: row.company || company.toUpperCase() });
+    }
+  }
+  return rows;
+}
+
+function filterBlock(block, year) {
+  const rows = (block?.rows || []).filter((row) => inYear(row, year));
+  const reps = (block?.reps || [])
+    .map((group) => {
+      const groupRows = (group.rows || []).filter((row) => inYear(row, year));
+      return { ...group, rows: groupRows, totals: totalsFromPublic(groupRows) };
+    })
+    .filter((group) => group.rows.length);
+  return { ...(block || {}), rows, reps, totals: totalsFromPublic(rows) };
+}
+
+export function applyCommissionYear(commission, year) {
+  const source = commission || {};
+  const years = commissionYears(source);
+  const selected = year !== "all" && years.includes(year) ? year : "all";
+  const pendingRows = (source.pending?.rows || []).filter((row) => inYear(row, selected));
+  const next = {
+    ...source,
+    swt: filterBlock(source.swt, selected),
+    ssg: filterBlock(source.ssg, selected),
+    pending: {
+      ...(source.pending || {}),
+      count: pendingRows.length,
+      totalComm: sumDollars(pendingRows, "totalComm"),
+      jobTotal: sumDollars(pendingRows, "jobTotal"),
+      rows: pendingRows,
+    },
+  };
+  const rows = approvedRows(next);
+  next.totals = totalsFromPublic(rows);
+  next.schedule = groupPayouts(rows);
+  return { commission: next, year: selected, years };
+}
+
+function payoutLabel(status, date) {
+  if (status === "paid") return date ? `Paid ${formatPayoutDate(date)}` : "Paid";
+  if (status === "scheduled") return date ? `Scheduled ${formatPayoutDate(date)}` : "Scheduled";
+  return "Unpaid · Date TBD";
+}
+
+function payoutCell(amount, status, date) {
+  const kind = status === "paid" ? "ok" : status === "scheduled" ? "scheduled" : "muted";
+  return `<div class="payout-cell"><div class="money payout-amount">${money.format(amount || 0)}</div><div class="payout-status ${kind}">${esc(payoutLabel(status, date))}</div></div>`;
+}
+
+function commissionTable(rows, listId) {
+  if (!rows.length) return `<p class="notice">No admin-approved rows.</p>`;
+  const limit = LIST_LIMITS.rows;
+  const visible = readListVisible(listId, rows.length, limit);
+  return `<div class="list-block" data-list-root="${esc(listId)}"><div class="scroll"><table class="jobs"><thead><tr>
+    <th>Year</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th>
+    <th>1st commission</th><th>2nd commission</th><th>Validated</th><th>Notes</th>
+  </tr></thead><tbody>${rows
+    .slice(0, visible)
+    .map(
+      (row) => `<tr>
+        <td>${esc(row.year || "—")}</td>
+        <td>${esc(row.jobNo || "—")}</td>
+        <td>${esc(row.client || "—")}</td>
+        <td>${esc(row.date || "—")}</td>
+        <td class="money">${money.format(row.jobTotal || 0)}</td>
+        <td class="money">${money.format(row.totalComm || 0)}</td>
+        <td>${payoutCell(row.firstCommission, row.firstStatus, row.firstPaidDate)}</td>
+        <td>${payoutCell(row.secondCommission, row.secondStatus, row.secondPaidDate)}</td>
+        <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>
+        <td>${esc(row.notes || "")}</td>
+      </tr>`,
+    )
+    .join("")}</tbody></table></div>${listFooter({ id: listId, total: rows.length, limit, noun: "rows" })}</div>`;
+}
+
+function commissionKpis(totals) {
+  const row = totals || { approved: 0, paid: 0, scheduled: 0, unpaid: 0, count: 0, next: null };
+  const label = `${row.count} admin-approved row${row.count === 1 ? "" : "s"}`;
+  const next = row.next?.date
+    ? `Next: ${money.format(row.next.amount || 0)} on ${formatPayoutDate(row.next.date)}`
+    : "No dated payouts ahead";
+  return `<section class="kpi-grid payout-kpis" id="payoutKpis">
+    <article class="kpi accent"><div class="label">Approved Commission</div><div class="value">${money.format(row.approved || 0)}</div><div class="hint">${label}</div></article>
+    <article class="kpi"><div class="label">Paid Out</div><div class="value">${money.format(row.paid || 0)}</div><div class="hint">Payout dates on or before today, plus legacy paid marks</div></article>
+    <article class="kpi"><div class="label">Scheduled / Upcoming</div><div class="value">${money.format(row.scheduled || 0)}</div><div class="hint">${esc(next)}</div></article>
+    <article class="kpi"><div class="label">Unpaid (Date TBD)</div><div class="value">${money.format(row.unpaid || 0)}</div><div class="hint">Approved amounts with no payout date yet</div></article>
+  </section>`;
+}
+
+function commissionCaption(totals) {
+  const row = totals || { approved: 0, paid: 0, scheduled: 0, unpaid: 0, count: 0 };
+  return `${row.count} approved · ${money.format(row.approved || 0)} commission · ${money.format(row.paid || 0)} paid · ${money.format(row.scheduled || 0)} scheduled · ${money.format(row.unpaid || 0)} unpaid`;
+}
+
+function commissionCompany(title, block, scope) {
+  const data = block || { totals: { approved: 0, paid: 0, scheduled: 0, unpaid: 0, count: 0 }, rows: [], reps: [] };
+  const groups = scope === "all" ? data.reps || [] : [];
+  const slug = /glass/i.test(title) ? "ssg" : "swt";
+  const body = scope === "all"
+    ? groups.length
+      ? groups
+          .map(
+            (group, index) => `<h3>${esc(group.name)}</h3><p class="caption">${commissionCaption(group.totals)}</p>${commissionTable(group.rows || [], `approved-${slug}-${index}`)}`,
+          )
+          .join("")
+      : `<p class="notice">No admin-approved rows.</p>`
+    : commissionTable(data.rows || [], `approved-${slug}`);
+  return `<section class="card"><h2>${esc(title)}</h2>
+    <p class="caption">${commissionCaption(data.totals)}</p>
+    ${body}
+  </section>`;
+}
+
+function payoutLine(payout) {
+  const who = [payout.name, payout.client || "—", payout.jobNo || "—"].filter(Boolean).join(" · ");
+  const company = payout.company ? `<span class="pill muted">${esc(payout.company)}</span>` : "";
+  return `<li><span class="payout-job">${esc(who)}</span>${company}<span class="pill">${esc(payout.part)}</span><span class="money">${money.format(payout.amount || 0)}</span></li>`;
+}
+
+function paydayBadge(group) {
+  const when = formatPayoutDate(group.date);
+  const amount = money.format(group.total || 0);
+  const count = `${group.count} payout${group.count === 1 ? "" : "s"}`;
+  if (group.status === "scheduled") return `<span class="pill scheduled">Upcoming · ${esc(when)} — ${amount} (${count})</span>`;
+  return `<span class="pill ok">Paid · ${esc(when)} — ${amount} (${count})</span>`;
+}
+
+function payoutList(group) {
+  return `<ul class="payout-list">${(group.payouts || []).map(payoutLine).join("")}</ul>`;
+}
+
+function paydayBlock(groups, id, limit, mode) {
+  const visible = readListVisible(id, groups.length, limit);
+  const items = groups
+    .slice(0, visible)
+    .map((group) =>
+      id === "payout-past"
+        ? `<details class="payday past"><summary class="payday-head">${paydayBadge(group)}</summary>${payoutList(group)}</details>`
+        : `<article class="payday upcoming"><div class="payday-head">${paydayBadge(group)}</div>${payoutList(group)}</article>`,
+    )
+    .join("");
+  return `<div class="payday-group" data-list-root="${esc(id)}">${items}${listFooter({ id, total: groups.length, limit, noun: "paydays", mode })}</div>`;
+}
+
+function scheduleCard(schedule) {
+  const upcoming = schedule?.upcoming || [];
+  const past = schedule?.past || [];
+  const coming = upcoming.length
+    ? paydayBlock(upcoming, "payout-upcoming", LIST_LIMITS.upcoming, "more")
+    : `<p class="notice">No upcoming payout dates.</p>`;
+  const history = past.length
+    ? paydayBlock(past, "payout-past", LIST_LIMITS.past, "older")
+    : `<p class="notice">No paid payout dates yet.</p>`;
+  return `<section class="card payout-card" id="payoutSchedule"><h2>Payout Schedule &amp; History</h2>
+    <p class="caption">Every approved payday. Upcoming dates are first. The latest paid dates are shown below. Open a paid date to see each job.</p>
+    ${coming}
+    ${history}
+  </section>`;
+}
+
+function pendingCard(commission) {
+  const pending = commission.pending || { count: 0, totalComm: 0, jobTotal: 0, rows: [] };
+  const showRep = commission.scope === "all";
+  const rows = pending.rows || [];
+  const count = rows.length || pending.count || 0;
+  const caption = count
+    ? `${count} row${count === 1 ? "" : "s"} · ${money.format(pending.totalComm || 0)} total comm · ${money.format(pending.jobTotal || 0)} job total · not included in the approved totals`
+    : "No rows are waiting for admin approval.";
+  const open = count > 0 && isSectionOpen("pending", count);
+  const toggle = count
+    ? `<button type="button" class="section-toggle" data-collapse="pending" aria-expanded="${open ? "true" : "false"}">${open ? "Hide" : "Show"}</button>`
+    : "";
+  const head = `<div class="section-head"><h2>Pending admin approval${count ? ` (${count})` : ""}</h2>${toggle}</div>`;
+  if (!count) return `<section class="card" id="pendingApproval">${head}<p class="notice">${caption}</p></section>`;
+  if (!open) return `<section class="card collapsed" id="pendingApproval">${head}<p class="caption">${caption}</p></section>`;
+  const limit = LIST_LIMITS.rows;
+  const id = "pending-rows";
+  const visible = readListVisible(id, count, limit);
+  const table = `<div class="list-block" data-list-root="${id}"><div class="scroll"><table class="jobs"><thead><tr>
+        ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th><th>Validated</th>
+      </tr></thead><tbody>${rows
+        .slice(0, visible)
+        .map(
+          (row) => `<tr>
+            ${showRep ? `<td>${esc(row.name || "")}</td>` : ""}
+            <td>${esc(row.company || "")}</td>
+            <td>${esc(row.jobNo || "—")}</td>
+            <td>${esc(row.client || "—")}</td>
+            <td>${esc(row.date || "No date")}</td>
+            <td class="money">${money.format(row.jobTotal || 0)}</td>
+            <td class="money">${money.format(row.totalComm || 0)}</td>
+            <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>
+          </tr>`,
+        )
+        .join("")}</tbody></table></div>${listFooter({ id, total: count, limit, noun: "rows" })}</div>`;
+  return `<section class="card" id="pendingApproval">${head}<p class="caption">${caption}</p>${table}</section>`;
+}
+
+function monthJobRows(summary, showRep) {
+  if (!summary.jobs.length) return `<p class="notice">No admin-approved jobs in ${esc(summary.label)}.</p>`;
+  return `<div class="scroll"><table class="jobs"><thead><tr>
+    ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Total comm</th>
+  </tr></thead><tbody>${summary.jobs
+    .map(
+      (row) => `<tr>
+        ${showRep ? `<td>${esc(row.name || "")}</td>` : ""}
+        <td>${esc(row.company || "")}</td>
+        <td>${esc(row.jobNo || "—")}</td>
+        <td>${esc(row.client || "—")}</td>
+        <td>${esc(row.date || "—")}</td>
+        <td class="money">${money.format(row.totalComm || 0)}</td>
+      </tr>`,
+    )
+    .join("")}</tbody></table></div>`;
+}
+
+function monthBody(commission, key, undated) {
+  const summary = monthCommission(approvedRows(commission), commission.pending?.rows || [], key);
+  const showRep = commission.scope === "all";
+  const note = key === "undated"
+    ? `<p class="muted-line">These approved jobs have a missing or unreadable Date Sold, so they are not included in a month.</p>`
+    : undated
+      ? `<p class="muted-line">${undated} approved job${undated === 1 ? "" : "s"} have no usable Date Sold and are listed under “No date sold”.</p>`
+      : "";
+  const pending = summary.pendingCount
+    ? `<p class="muted-line">${key === "undated" ? "Pending with no date sold" : "Pending this month"}: ${money.format(summary.pending)} · ${summary.pendingCount} job${summary.pendingCount === 1 ? "" : "s"} · not in the total</p>`
+    : "";
+  return `<div class="month-kpis">
+      <article class="kpi accent"><div class="label">Approved commission</div><div class="value">${money.format(summary.approved)}</div><div class="hint">${summary.count} job${summary.count === 1 ? "" : "s"} in ${esc(summary.label)}</div></article>
+      <article class="kpi"><div class="label">Scottish Window Tinting</div><div class="value">${money.format(summary.swt.approved)}</div><div class="hint">${summary.swt.count} job${summary.swt.count === 1 ? "" : "s"}</div></article>
+      <article class="kpi"><div class="label">Scottish Stained Glass</div><div class="value">${money.format(summary.ssg.approved)}</div><div class="hint">${summary.ssg.count} job${summary.ssg.count === 1 ? "" : "s"}</div></article>
+    </div>
+    ${monthJobRows(summary, showRep)}
+    ${pending}
+    ${note}`;
+}
+
+function filters(years, year, options, month) {
+  const yearOptions = [`<option value="all"${year === "all" ? " selected" : ""}>All years</option>`]
+    .concat(years.map((value) => `<option value="${esc(value)}"${value === year ? " selected" : ""}>${esc(value)}</option>`))
+    .join("");
+  const monthOptionsHtml = options
+    .map((option) => `<option value="${esc(option.key)}"${option.key === month ? " selected" : ""}>${esc(option.label)}</option>`)
+    .join("");
+  return `<div class="commission-filters">
+    <label class="month-field"><span>Year</span><select id="commissionYear" class="month-select" aria-label="Commission year">${yearOptions}</select></label>
+    <label class="month-field"><span>Month</span><select id="commissionMonth" class="month-select" aria-label="Commission month">${monthOptionsHtml}</select></label>
+  </div>`;
+}
+
+export function renderCommissionPage(commission, state = {}) {
+  const applied = applyCommissionYear(commission, state.year || "all");
+  const view = applied.commission;
+  const count = view.totals?.count || 0;
+  const scope = view.scope === "all" ? "all" : "rep";
+  const approved = approvedRows(view);
+  const pending = view.pending?.rows || [];
+  const now = state.now instanceof Date ? state.now : new Date();
+  const options = monthOptions(approved, now, pending, applied.year === "all" ? "" : applied.year);
+  const currentKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const fallback = options.find((option) => option.key === currentKey)?.key || options.find((option) => option.key !== "undated")?.key || "";
+  const month = options.some((option) => option.key === state.month) ? state.month : fallback;
+  const undated = approved.filter((row) => !/^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ""))).length;
+  const yearLabel = applied.year === "all" ? "all years" : applied.year;
+  const html = `${commissionKpis(view.totals)}
+    <section class="card" id="commissionMonthCard"><h2>Monthly commission</h2>
+      <p class="caption">Approved commission by Date Sold for ${esc(yearLabel)}, SWT and SSG together. Pending rows are not included.</p>
+      ${filters(applied.years, applied.year, options, month)}
+      <div id="commissionMonthBody">${monthBody(view, month, undated)}</div>
+    </section>
+    ${scheduleCard(view.schedule)}
+    ${count ? "" : `<section class="card"><h2>Commissions</h2><p class="notice">No admin-approved commissions yet.</p></section>`}
+    ${commissionCompany("Scottish Window Tinting", view.swt, scope)}
+    ${commissionCompany("Scottish Stained Glass", view.ssg, scope)}
+    ${pendingCard(view)}`;
+  return { html, year: applied.year, month, years: applied.years };
+}

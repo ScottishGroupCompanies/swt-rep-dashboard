@@ -51,6 +51,15 @@ export function isExcludedRep(rep) {
 }
 
 /**
+ * Former reps stored only as 2–4 letter initials. Named reps always include a
+ * lowercase letter or a space, so they do not match. HOO matches too; callers
+ * already treat that code as a non-person.
+ */
+export function isUnmatchedInitialCode(rep) {
+  return /^[A-Z]{2,4}$/.test(String(rep ?? "").trim());
+}
+
+/**
  * One login per active person. The same full name at more than one company is one login.
  * Inactive reps and non-person codes (HOO, plus DASHBOARD_EXCLUDE_REPS) are omitted.
  */

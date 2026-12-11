@@ -276,21 +276,21 @@ describe("pages functions", { concurrency: false }, () => {
             company: "swt",
             tab: "SWT 2026",
             headers: [
-              "Client", "Zoho #", "Job #", "", "", "", "LOC", "Date Sold", "Job Total", "Total Comm",
-              "1st Commission", "Comm Paid", "", "2nd Commission", "Comm Paid", "", "Over/Under", "Csht",
-              "Notes", "Validated", "Validator Note", "Admin Approved",
+              "Client", "Job #", "Date Sold", "Job Total", "Total Comm",
+              "1st Commission", "1st Pd Date", "2nd Commission", "2nd Pd Date", "Admin Approved",
             ],
             rows: [[
-              "Pinetree Sample", "Z-1", "J-100", "", "", "", "CO", "3/2/2026", 100, 30, 20, "TRUE",
-              "", 10, "FALSE", "", 0, "", "demo row", "TRUE", "", "TRUE",
+              "Pinetree Sample", "J-100", "3/2/2026", 100, 30, 20, "12/18/2026", 10, "1/15/2026", "TRUE",
             ]],
           }],
         }],
       },
     });
     assert.equal(paid.status, 200);
-    assert.equal(bucket.objects.has("sgc/commission.json"), true);
-    assert.equal(JSON.parse(bucket.objects.get("sgc/commission.json")).reps[0].rep, "Ada Example");
+    const storedCommission = JSON.parse(bucket.objects.get("sgc/commission.json"));
+    assert.equal(storedCommission.reps[0].rep, "Ada Example");
+    assert.equal(storedCommission.reps[0].rows[0].first_paid_date, "2026-12-18");
+    assert.equal(storedCommission.reps[0].rows[0].second_paid_date, "2026-01-15");
 
     const view = await call(dashboard, "/api/data/dashboard?company=SWT&year=2026", {
       headers: { authorization: "Bearer ada" },
@@ -300,6 +300,9 @@ describe("pages functions", { concurrency: false }, () => {
     assert.equal(view.headers.get("cache-control"), "no-store");
     assert.equal(view.body.kpis.sales, 90);
     assert.equal(view.body.viewer, "Ada");
+    const payout = view.body.commission.swt.rows.find((row) => row.client === "Pinetree Sample");
+    assert.equal(payout.firstPaidDate, "2026-12-18");
+    assert.equal(payout.secondPaidDate, "2026-01-15");
 
     const wrong = await call(ingest, "/api/ingest/data", {
       method: "POST",
