@@ -18,6 +18,7 @@ process.env.DASHBOARD_CLERK_USERS = JSON.stringify({
   "jenny@example.com": { name: "Jenny", role: "rep", rep: "Jenny" },
   "admin@example.com": { name: "Admin", role: "admin" },
   "lead@example.com": { name: "Jenny", role: "admin", demoRep: "Jenny" },
+  "manager@example.com": { name: "Jordan", role: "admin", demoRep: "Ada Example" },
   "house@example.com": { name: "House", role: "rep", rep: "HOO" },
 });
 
@@ -26,6 +27,7 @@ const emails = {
   jenny: "jenny@example.com",
   admin: "admin@example.com",
   lead: "lead@example.com",
+  manager: "manager@example.com",
   house: "house@example.com",
 };
 
@@ -316,14 +318,17 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
   });
   assert.equal(admin.body.commission.scope, "all");
   assert.equal(admin.body.demoRep, undefined);
-  assert.deepEqual(admin.body.commission.swt.reps.map((group) => group.name), ["Ada", "Ben", "Jenny"]);
+  assert.equal(admin.body.personalDemo, undefined);
+  assert.deepEqual(admin.body.commission.swt.reps.map((group) => group.name), ["Ada", "Ben"]);
   assert.equal(admin.body.commission.ssg.reps.map((group) => group.name).join(","), "Ada");
   assert.equal(admin.body.commission.pending.rows.some((row) => row.client === "Hidden Sample"), true);
-  assert.equal(admin.body.commission.pending.rows.some((row) => row.client === "Waiting Sample"), true);
+  assert.equal(admin.body.commission.pending.rows.some((row) => row.client === "Waiting Sample"), false);
   assert.equal(admin.body.commission.swt.rows.some((row) => row.client === "Hidden Sample"), false);
   assert.equal(JSON.stringify(admin.body.commission).includes("Ada Example"), false);
+  assert.equal(JSON.stringify(admin.body).includes("Jenny"), false);
   assert.equal(JSON.stringify(admin.body).includes("secret-payout-999"), false);
-  assert.equal(admin.body.kpis.sales, 230);
+  assert.equal(admin.body.kpis.sales, 90);
+  assert.equal(admin.body.leaderboard.some((row) => row.name === "Jenny"), false);
 
   const adaKey = admin.body.leaderboard.find((row) => row.name === "Ada").repKey;
   const drilled = await dashboard({
@@ -380,10 +385,42 @@ test("demo view matches that rep and is ignored without demoRep", async () => {
   assert.equal(asDemo.status, 200);
   assert.equal(asDemo.body.role, "rep");
   assert.equal(asDemo.body.demoRep, "Jenny");
+  assert.equal(asDemo.body.personalDemo, true);
   assert.equal(asDemo.body.commission.scope, "rep");
-  const { demoRep: shown, ...demoBody } = asDemo.body;
+  assert.equal(asDemo.body.kpis.sales, 100);
+  const { demoRep: shown, personalDemo: demoFlag, ...demoBody } = asDemo.body;
   assert.equal(shown, "Jenny");
-  assert.deepEqual(demoBody, asRep.body);
+  assert.equal(demoFlag, true);
+  const { personalDemo: repFlag, ...repBody } = asRep.body;
+  assert.equal(repFlag, undefined);
+  assert.deepEqual(demoBody, repBody);
+
+  const ada = await dashboard({
+    method: "GET",
+    headers: as("ada"),
+    url: "/api/data/dashboard?company=SWT",
+  });
+  assert.equal(ada.body.role, "rep");
+  assert.equal(ada.body.demoRep, undefined);
+  assert.equal(ada.body.kpis.sales, 90);
+  assert.equal(ada.body.commission.status, "ready");
+  assert.equal(ada.body.commission.totals.approved, 0);
+  assert.equal(ada.body.commission.pending.count, 0);
+  assert.equal(JSON.stringify(ada.body).includes("Jenny Sample"), false);
+
+  const mine = await dashboard({
+    method: "GET",
+    headers: as("manager"),
+    url: "/api/data/dashboard?company=SWT&view=demo",
+  });
+  assert.equal(mine.body.role, "rep");
+  assert.equal(mine.body.demoRep, "Ada Example");
+  assert.equal(mine.body.personalDemo, false);
+  assert.equal(mine.body.kpis.sales, 90);
+  assert.equal(mine.body.commission.status, "ready");
+  assert.equal(mine.body.commission.totals.approved, 0);
+  assert.equal(mine.body.commission.pending.count, 0);
+  assert.equal(JSON.stringify(mine.body).includes("Jenny Sample"), false);
 
   const adminView = await dashboard({
     method: "GET",
@@ -392,8 +429,22 @@ test("demo view matches that rep and is ignored without demoRep", async () => {
   });
   assert.equal(adminView.body.role, "admin");
   assert.equal(adminView.body.demoRep, "Jenny");
+  assert.equal(adminView.body.personalDemo, true);
   assert.equal(adminView.body.commission.scope, "all");
-  assert.ok(adminView.body.kpis.sales > asDemo.body.kpis.sales);
+  assert.equal(adminView.body.kpis.sales, 90);
+  assert.equal(adminView.body.leaderboard.some((row) => row.name === "Jenny"), false);
+  assert.equal(JSON.stringify(adminView.body).includes("Jenny Sample"), false);
+  assert.equal(adminView.body.commission.swt.reps.some((group) => group.name === "Jenny"), false);
+
+  const combined = await dashboard({
+    method: "GET",
+    headers: as("admin"),
+    url: "/api/data/dashboard?company=SGC&year=2026",
+  });
+  assert.equal(combined.body.summary.companies.find((company) => company.id === "SWT").sales, 90);
+  assert.equal(combined.body.summary.total.sales, 185);
+  assert.equal(combined.body.summary.leaderboard.some((row) => row.name === "Jenny"), false);
+  assert.equal(JSON.stringify(combined.body.commission).includes("Jenny Sample"), false);
 
   const ignored = await dashboard({
     method: "GET",

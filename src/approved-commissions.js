@@ -1,7 +1,8 @@
 /**
  * Commission rows from a rep's SWT / SSG sheet.
  * Every data row is stored. Approved rows feed the commission totals.
- * Unapproved rows stay available for the pending list and, for Jenny, for sales.
+ * Unapproved rows stay available for the pending list.
+ * Jenny's sheet is a demo: it fills her personal sales, and no other view.
  * Amounts are integer cents.
  */
 import { canonicalDate } from "./months.js";
@@ -698,7 +699,8 @@ export function commissionView(store, repName, options = {}) {
   if (!repName && !all) return { status: "pick_rep" };
   if (store?.unavailable) return { status: "unavailable" };
   const today = asOfDay(options.today || denverToday());
-  const rows = all ? rowsForAll(store) : rowsForRep(store, repName);
+  let rows = all ? rowsForAll(store) : rowsForRep(store, repName);
+  if (options.omitDemo) rows = rows.filter((row) => !isJennyName(row.rep));
   const approved = rows.filter(isApproved);
   const pending = rows.filter((row) => !isApproved(row));
   const publicRows = sortRows(approved).map((row) => toPublic(row, today, all));
