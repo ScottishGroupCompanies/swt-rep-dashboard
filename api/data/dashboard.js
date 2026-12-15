@@ -1,4 +1,4 @@
-import { commissionView } from "../../src/approved-commissions.js";
+import { commissionView, isJennyName } from "../../src/approved-commissions.js";
 import { COMPANIES, companyLabel } from "../../src/reps.js";
 import { mergeSales } from "../../src/sales.js";
 import { buildDashboard } from "../../src/view.js";
@@ -62,7 +62,7 @@ export async function handle(req) {
         role: session.role,
         viewer: session.name,
         companies: ["SGC", ...COMPANIES].map((id) => ({ id, label: companyLabel(id) })),
-        commission: commissionView(commissionStore, null, { all: session.role === "admin" }),
+        commission: commissionView(commissionStore, null, { all: session.role === "admin", omitDemo: true }),
       },
     }, viewer);
   }
@@ -79,6 +79,7 @@ function scopeSession(viewer, query) {
 function annotate(result, viewer) {
   if (viewer.demoRep && result?.body && typeof result.body === "object") {
     result.body.demoRep = viewer.demoRep;
+    result.body.personalDemo = isJennyName(viewer.demoRep);
   }
   return result;
 }

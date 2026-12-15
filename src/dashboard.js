@@ -670,7 +670,7 @@ function render(data) {
   try {
   painters.clear();
   clearCharts();
-  updateViewToggle(data.demoRep || "");
+  updateViewToggle(data.demoRep || "", Boolean(data.personalDemo));
   const onCommissions = data.commission?.status === "ready" && view.section === "commissions";
   document.getElementById("pageTitle").textContent = data.viewing
     ? `${data.viewing} · ${data.companyLabel}`
@@ -1093,7 +1093,7 @@ function signInProps() {
   };
 }
 
-function updateViewToggle(name) {
+function updateViewToggle(name, personalDemo) {
   const group = document.getElementById("viewSwitch");
   if (!group) return;
   if (!name) {
@@ -1101,9 +1101,10 @@ function updateViewToggle(name) {
     group.innerHTML = "";
     return;
   }
-  const demo = view.mode === "demo";
+  const personal = view.mode === "demo";
+  const personalLabel = personalDemo ? `Demo view (${esc(name)})` : "My sales";
   group.hidden = false;
-  group.innerHTML = `<button type="button" data-dashboard-view="admin" class="${demo ? "" : "active"}" aria-pressed="${demo ? "false" : "true"}">Admin view</button><button type="button" data-dashboard-view="demo" class="${demo ? "active" : ""}" aria-pressed="${demo ? "true" : "false"}">Demo view (${esc(name)})</button>`;
+  group.innerHTML = `<button type="button" data-dashboard-view="admin" class="${personal ? "" : "active"}" aria-pressed="${personal ? "false" : "true"}">Admin view</button><button type="button" data-dashboard-view="demo" class="${personal ? "active" : ""}" aria-pressed="${personal ? "true" : "false"}">${personalLabel}</button>`;
 }
 
 function showClerkDenied() {

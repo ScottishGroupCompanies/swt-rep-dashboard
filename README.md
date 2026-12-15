@@ -10,7 +10,7 @@ Sign-in is Clerk email only. The browser loads Clerk when `GET /api/auth/clerk-c
 
 `DASHBOARD_CLERK_USERS` is a JSON object keyed by email. Lookup is case-insensitive. Each value is `{ "name", "role", "rep" }`. `role` is `admin` or `rep`. A rep entry's `rep` is the Designer value from the sheet, matched across SWT, SSG, and SHI. An email that is not in the map can sign in to Clerk and then sees that the email is not set up. No dashboard data is returned.
 
-An admin entry may include `demoRep`. That person gets an **Admin view** / **Demo view** toggle. Demo view is the dashboard a rep with `rep` set to `demoRep` would see, including that rep's commissions. The choice is remembered in the browser. Anyone else sending `view=demo` is unchanged. Admins can still open one rep with `?rep=`.
+An admin entry may include `demoRep`. That person gets an **Admin view** button and a second button for their own sales. The second button says **Demo view** only when `demoRep` is Jenny. For every other name it says **My sales**. Jenny's demo uses her demo commission sheet for sales and commissions. Everyone else's personal view uses that person's sales from the sales upload, and commissions only from the sheet stored under that same name. A person with no commission sheet sees an empty commission list, and their sales still show. Jenny's demo rows stay off company totals, the SGC view, leaderboards, comparisons, and the admin commission list. The choice is remembered in the browser. Anyone else sending `view=demo` is unchanged. Admins can still open one rep with `?rep=`.
 
 `HOO` is a non-person code. It never gets a personal dashboard, even if it is pasted into the allowlist. Its sales stay in the admin company totals and leaderboard. Add more non-person codes with `DASHBOARD_EXCLUDE_REPS` (comma-separated).
 
@@ -18,7 +18,7 @@ Display names in the dashboard are the first name only (`Ada Example` is shown a
 
 On the admin company view, pick two or more reps, then Year vs year, Month vs month, or Quarter vs quarter. Quarters are calendar quarters of Month Sold on that sheet tab. Check “Second period” to put the same reps side by side for another year, month, or quarter. Rep logins cannot request that comparison.
 
-The admin view opens on **SGC**, the three companies together: 2025 versus 2026, a same-date year-to-date line, monthly and quarterly charts, 2026 mix, the top five reps, and the largest jobs. That view has no rep comparison and no recent-jobs list. A rep login never receives it. Jenny's demo view sees only her own sales and commissions. Her sales totals use every job total on her commission sheet.
+The admin view opens on **SGC**, the three companies together: 2025 versus 2026, a same-date year-to-date line, monthly and quarterly charts, 2026 mix, the top five reps, and the largest jobs. That view has no rep comparison and no recent-jobs list. A rep login never receives it. Jenny's demo view sees only her own sales and commissions. Her sales totals use every job total on her demo commission sheet, and that sheet is not mixed into any other dashboard. SHI commissions are not part of this dashboard.
 
 `DASHBOARD_LOGINS` is no longer read. Sign-out still clears any old `sgc_session` cookie.
 

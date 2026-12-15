@@ -46,6 +46,7 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.match(client, /Sign-in is not configured/);
   assert.match(client, /Admin view/);
   assert.match(client, /Demo view \(/);
+  assert.match(client, /My sales/);
   assert.match(html, /\.gate\s*\{[^}]*overflow:\s*auto/);
   assert.match(html, /id="clerkSignIn"/);
   assert.match(html, /This email isn't set up for the dashboard/);

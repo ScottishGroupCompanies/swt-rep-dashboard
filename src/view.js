@@ -8,6 +8,19 @@ import { buildSgcReport } from "./sgc.js";
 
 const ADMIN_COMPANIES = ["SGC", ...COMPANIES];
 
+function jennyPersonalView(session) {
+  return session?.role !== "admin" && isJennyName(session?.rep);
+}
+
+function dashboardCommission(store, session, repName, today) {
+  return commissionView(store, repName, {
+    all: session.role === "admin" && !repName,
+    omitDemo: !jennyPersonalView(session),
+    today,
+  });
+}
+
+// Jenny's commission sheet is demo data. Use it only on her personal view.
 function withJennySales(snapshot, commissionStore) {
   const jobs = jennySalesJobs(commissionStore);
   if (!snapshot || !jobs.length) return snapshot;
@@ -341,7 +354,7 @@ function comparisonFromQuery(query, jobs, roster) {
 
 export function buildDashboard(snapshot, session, query, commissionStore = null, options = {}) {
   const today = options.today;
-  snapshot = withJennySales(snapshot, commissionStore);
+  if (jennyPersonalView(session)) snapshot = withJennySales(snapshot, commissionStore);
   if (query.compare && session.role !== "admin") {
     return { status: 403, body: { error: "Rep comparisons are admin only." } };
   }
@@ -373,10 +386,7 @@ export function buildDashboard(snapshot, session, query, commissionStore = null,
         role: session.role,
         viewer: session.name,
         companies: [],
-        commission: commissionView(commissionStore, commissionRep, {
-          all: session.role === "admin" && !commissionRep,
-          today,
-        }),
+        commission: dashboardCommission(commissionStore, session, commissionRep, today),
         message: "No sales are assigned to this login yet.",
       },
     };
@@ -411,7 +421,7 @@ export function buildDashboard(snapshot, session, query, commissionStore = null,
         years,
         generatedAt: generated || snapshot.updated_at || null,
         summary: buildSgcReport(jobs, year),
-        commission: commissionView(commissionStore, null, { all: true, today }),
+        commission: dashboardCommission(commissionStore, session, null, today),
       },
     };
   }
@@ -489,10 +499,7 @@ export function buildDashboard(snapshot, session, query, commissionStore = null,
       career: career.length ? career : null,
       repCareers: repCareers && Object.keys(repCareers).length ? repCareers : null,
       jobs: responseJobs(scope, year, priorYear),
-      commission: commissionView(commissionStore, commissionRep, {
-        all: session.role === "admin" && !commissionRep,
-        today,
-      }),
+      commission: dashboardCommission(commissionStore, session, commissionRep, today),
     },
   };
 }

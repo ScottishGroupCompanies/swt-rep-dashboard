@@ -4,6 +4,7 @@ import { commissionView, mergeCommissionSnapshots, prepareCommissionSnapshot } f
 import { renderCommissionPage } from "../src/commission-page.js";
 import { applyListAction, resetListLimits } from "../src/dashboard.js";
 import { denverToday, formatPayoutDate, payoutState } from "../src/payouts.js";
+import { repKey } from "../src/reps.js";
 import { buildDashboard } from "../src/view.js";
 
 delete process.env.DASHBOARD_SWT_REPS;
@@ -410,4 +411,97 @@ test("Jenny's demo view covers 2025 and 2026 sales, the career chart, and commis
   assert.match(expanded.html, /Scheduled 12\/18\/2026/);
   assert.match(expanded.html, /Showing 45 of 45 rows/);
   assert.match(expanded.html, /Show less/);
+});
+
+test("Jenny's demo sheet stays off real sales, company totals, and other people's commissions", () => {
+  const prepared = jennySnapshot();
+  const job = (overrides) => ({
+    company: "SWT",
+    rep: "Ada Example",
+    date_sold: "2026-03-01",
+    month: "2026-03",
+    quote_no: "WT-1",
+    job_name: "Sample Shop",
+    state: "CO",
+    location: "CO - Denver",
+    job_type: "Residential",
+    amount: 90,
+    year: "2026",
+    tab: "2026",
+    row: 2,
+    ...overrides,
+  });
+  const snapshot = {
+    swt: {
+      jobs: [
+        job(),
+        job({ rep: "Jenny", quote_no: "REAL-1", job_name: "Real Shop", amount: 15, date_sold: "2026-02-02", month: "2026-02", row: 3 }),
+        job({ rep: "Mike Kinsey", quote_no: "WT-9", job_name: "Mike Shop", amount: 40, row: 4 }),
+      ],
+    },
+    ssg: { jobs: [] },
+    shi: { jobs: [job({ company: "SHI", rep: "Jordan Faith", quote_no: "H-1", job_name: "Home Sample", amount: 50, row: 1 })] },
+    reps: {
+      reps: [
+        { company: "SWT", rep: "Ada Example", active: true },
+        { company: "SWT", rep: "Jenny", active: true },
+        { company: "SWT", rep: "Mike Kinsey", active: true },
+        { company: "SHI", rep: "Jordan Faith", active: true },
+      ],
+    },
+  };
+  const adminSession = { role: "admin", name: "Admin", rep: null };
+
+  const admin = buildDashboard(snapshot, adminSession, { company: "SWT", year: "2026" }, prepared.snapshot, { today: TODAY });
+  assert.equal(admin.body.kpis.sales, 145);
+  assert.equal(admin.body.leaderboard.find((row) => row.name === "Jenny").sales, 15);
+  assert.equal(JSON.stringify(admin.body).includes("Sample 2026"), false);
+  assert.equal(admin.body.commission.totals.approved, 0);
+  assert.equal(admin.body.commission.pending.count, 0);
+  assert.deepEqual(admin.body.commission.swt.reps, []);
+
+  const drilled = buildDashboard(snapshot, adminSession, { company: "SWT", year: "2026", rep: repKey("Jenny") }, prepared.snapshot, { today: TODAY });
+  assert.equal(drilled.body.kpis.sales, 15);
+  assert.equal(JSON.stringify(drilled.body.recent).includes("REAL-1"), true);
+  assert.equal(drilled.body.commission.status, "ready");
+  assert.equal(drilled.body.commission.totals.approved, 0);
+  assert.equal(drilled.body.commission.pending.count, 0);
+
+  const compared = buildDashboard(snapshot, adminSession, {
+    company: "SWT",
+    year: "2026",
+    compare: "year",
+    reps: `${repKey("Jenny")},${repKey("Ada Example")}`,
+  }, prepared.snapshot, { today: TODAY });
+  assert.deepEqual(
+    compared.body.repCompare.periods[0].rows.map((row) => [row.name, row.sales]),
+    [["Jenny", 15], ["Ada", 90]],
+  );
+
+  const sgc = buildDashboard(snapshot, adminSession, { company: "SGC", year: "2026" }, prepared.snapshot, { today: TODAY });
+  assert.equal(sgc.body.summary.total.sales, 195);
+  assert.equal(sgc.body.summary.companies.find((company) => company.id === "SHI").sales, 50);
+  assert.equal(sgc.body.summary.leaderboard.some((row) => row.name === "Jenny" && row.sales === 600000), false);
+  assert.equal(JSON.stringify(sgc.body).includes("J-26-01"), false);
+
+  const shi = buildDashboard(snapshot, adminSession, { company: "SHI", year: "2026" }, prepared.snapshot, { today: TODAY });
+  assert.equal(shi.body.kpis.sales, 50);
+
+  const demo = buildDashboard(snapshot, { role: "rep", name: "Jenny", rep: "Jenny" }, { company: "SWT", year: "2026" }, prepared.snapshot, { today: TODAY });
+  assert.equal(demo.body.kpis.sales, 600000);
+  assert.equal(JSON.stringify(demo.body).includes("REAL-1"), false);
+  assert.equal(demo.body.commission.totals.approved, 79000);
+
+  const jordan = buildDashboard(snapshot, { role: "rep", name: "Jordan", rep: "Jordan Faith" }, { company: "SHI", year: "2026" }, prepared.snapshot, { today: TODAY });
+  assert.equal(jordan.body.kpis.sales, 50);
+  assert.equal(jordan.body.commission.status, "ready");
+  assert.equal(jordan.body.commission.totals.approved, 0);
+  assert.equal(jordan.body.commission.pending.count, 0);
+  assert.equal(JSON.stringify(jordan.body).includes("Sample 2026"), false);
+
+  const mike = buildDashboard(snapshot, { role: "rep", name: "Mike", rep: "Mike Kinsey" }, { company: "SWT", year: "2026" }, prepared.snapshot, { today: TODAY });
+  assert.equal(mike.body.kpis.sales, 40);
+  assert.equal(mike.body.commission.status, "ready");
+  assert.equal(mike.body.commission.pending.count, 0);
+  assert.equal(JSON.stringify(mike.body).includes("Sample 2026"), false);
 });

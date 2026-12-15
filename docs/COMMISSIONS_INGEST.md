@@ -2,7 +2,7 @@
 
 Approved commission rows are uploaded by the owner's assistant. This server does not read Zoho or Google Sheets. The assistant reads those sheets itself and `POST`s the payload below.
 
-Every data row is stored. Rows whose Admin Approved cell is `TRUE` are the approved commissions. Every other row is kept as pending: it is listed on the Commissions page and is not included in the approved, paid, or unpaid totals. A rep sees only their own rows. The admin login sees every rep.
+Every data row is stored. Rows whose Admin Approved cell is `TRUE` are the approved commissions. Every other row is kept as pending: it is listed on the Commissions page and is not included in the approved, paid, or unpaid totals. A rep sees only the rows stored under their own name. A missing sheet is an empty list, not another rep's rows. The admin login sees every stored rep except Jenny's demo sheet.
 
 ## Endpoint
 
@@ -121,7 +121,7 @@ Send this instead of sheet tabs when the assistant has already named the fields.
 
 ## What the dashboard shows
 
-A rep login sees only the rows stored for that rep. Approved rows are split into Scottish Window Tinting and Scottish Stained Glass. Pending rows are one card at the bottom of the Commissions page. The admin Commissions tab lists every rep the same way. Sign in as **Admin** for that tab. **Jenny** is a rep login.
+A rep login sees only the rows stored for that rep. Approved rows are split into Scottish Window Tinting and Scottish Stained Glass. Pending rows are one card at the bottom of the Commissions page. The admin Commissions tab lists every stored rep except Jenny. Sign in as **Admin** for that tab. Jenny's demo sheet is stored as `Jenny` and is shown only on her demo view.
 
 - **Approved commission** is the sum of Total Comm on rows whose Admin Approved cell is `TRUE`.
 - **Paid out** is each 1st or 2nd amount whose payout date is on or before today in America/Denver, plus a legacy paid checkbox that has no date.
@@ -131,6 +131,6 @@ A rep login sees only the rows stored for that rep. Approved rows are split into
 
 The Commissions page lists every payday: upcoming dates first, then paid dates newest first. The year filter (`All years`, `2026`, `2025`, and any other year on the rep's rows) sits next to the Month Sold picker and applies to the totals, the payday list, and the job table.
 
-Jenny's sales page uses every stored job total on her sheet, approved and pending, with the date sold and job number. Other reps' sales still come from the sales upload.
+Jenny's demo view uses every stored job total on her demo sheet, approved and pending, with the date sold and job number. Those rows stay off every other view. Other people's sales come from the sales upload. A person with no commission sheet sees empty commissions and still sees their own sales.
 
 An empty approved list shows an empty state. Rows are served only after sign-in. Re-upload a rep's sheet, including rows that are not approved, after this change. Older uploads kept only the approved rows, so pending rows and Jenny's unapproved job totals appear only after a new upload.

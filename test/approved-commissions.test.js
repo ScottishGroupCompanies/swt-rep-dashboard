@@ -279,4 +279,12 @@ test("Jenny's sales use every job total and pending commission stays out of the 
   assert.equal(view.pending.count, 1);
   assert.equal(view.pending.totalComm, 9);
   assert.equal(view.pending.rows[0].jobNo, "J-2");
+  const hidden = commissionView(prepared.snapshot, null, { all: true, omitDemo: true });
+  assert.equal(hidden.totals.approved, 0);
+  assert.equal(hidden.pending.count, 0);
+  assert.equal(JSON.stringify(hidden).includes("Approved Sample"), false);
+  const other = commissionView(prepared.snapshot, "Ada Example", { omitDemo: true });
+  assert.equal(other.status, "ready");
+  assert.equal(other.totals.approved, 0);
+  assert.equal(other.pending.count, 0);
 });
