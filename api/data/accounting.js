@@ -14,6 +14,7 @@ import {
   repDecision,
   workflowFor,
 } from "../../src/accounting.js";
+import { isJennyName } from "../../src/approved-commissions.js";
 import { fetchCalculatorJob } from "../../src/swt-calculator.js";
 import { queryOf, readJson, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
@@ -34,6 +35,15 @@ async function calculatorFor(row) {
   const quote = calculatorQuote(row);
   if (!quote) return { status: "not_found", job: null, quote: "" };
   return fetchCalculatorJob(quote);
+}
+
+function jennyDemo(viewer, query) {
+  return Boolean(viewer?.demoRep && isJennyName(viewer.demoRep) && String(query?.view || "") === "demo");
+}
+
+function scopeCommission(store, demo) {
+  if (!demo) return store;
+  return { ...(store || {}), reps: (store?.reps || []).filter((entry) => isJennyName(entry?.rep)) };
 }
 
 function presentJob(row, calculator, edits, approvals) {
@@ -68,8 +78,10 @@ export async function handle(req) {
     return { status: 502, body: { error: "Accounting data could not be read." } };
   }
 
-  if (req.method === "POST") return save(req, viewer, loaded);
-  return read(req, loaded);
+  const demo = jennyDemo(viewer, queryOf(req));
+  const scoped = { ...loaded, commission: scopeCommission(loaded.commission, demo), demo };
+  if (req.method === "POST") return save(req, viewer, scoped);
+  return read(req, scoped);
 }
 
 async function save(req, viewer, loaded) {
@@ -108,7 +120,7 @@ async function save(req, viewer, loaded) {
     if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
     return { status: 502, body: { error: "Accounting edits could not be saved." } };
   }
-  return { status: 200, body: { ok: true, job: presentJob(row, calculator, edits, loaded.approvals) } };
+  return { status: 200, body: { ok: true, demoView: Boolean(loaded.demo), job: presentJob(row, calculator, edits, loaded.approvals) } };
 }
 
 async function read(req, loaded) {
@@ -123,13 +135,13 @@ async function read(req, loaded) {
         body: { filename: `payroll-${payroll.period.start}.csv`, csv: payrollCsv(payroll) },
       };
     }
-    return { status: 200, body: { tab: "payroll", payroll } };
+    return { status: 200, body: { tab: "payroll", demoView: Boolean(loaded.demo), payroll } };
   }
   if (query.job) {
     const row = findRow(loaded.commission, query.job);
     if (!row) return { status: 404, body: { error: "Unknown commission job." } };
     const calculator = await calculatorFor(row);
-    return { status: 200, body: { tab: "job", job: presentJob(row, calculator, loaded.edits, loaded.approvals) } };
+    return { status: 200, body: { tab: "job", demoView: Boolean(loaded.demo), job: presentJob(row, calculator, loaded.edits, loaded.approvals) } };
   }
   const filters = {
     company: String(query.company || "all").toUpperCase() === "ALL" ? "all" : String(query.company || "all").toUpperCase(),
@@ -140,7 +152,10 @@ async function read(req, loaded) {
   if (filters.company !== "all" && filters.company !== "SWT" && filters.company !== "SSG") {
     return { status: 400, body: { error: "Company must be SWT or SSG." } };
   }
-  return { status: 200, body: { tab: "jobs", ...listJobs(loaded.commission, filters, loaded.approvals), filters } };
+  return {
+    status: 200,
+    body: { tab: "jobs", demoView: Boolean(loaded.demo), ...listJobs(loaded.commission, filters, loaded.approvals), filters },
+  };
 }
 
 export default vercel(handle);

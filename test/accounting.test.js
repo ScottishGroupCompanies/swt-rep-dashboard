@@ -17,7 +17,7 @@ import {
   swtRate,
 } from "../src/accounting.js";
 import { mergeCommissionSnapshots, prepareCommissionSnapshot } from "../src/approved-commissions.js";
-import { renderAccountingPage } from "../src/accounting-page.js";
+import { renderAccountingPage, showAccountingNav } from "../src/accounting-page.js";
 
 process.env.DATA_STORE = "memory";
 
@@ -293,6 +293,89 @@ test("accounting API is closed to reps and open to accounting", async () => {
     DASHBOARD_CLERK_USERS: saved.users,
     CLERK_SECRET_KEY: saved.secret,
     DASHBOARD_ACCOUNTING_EMAILS: saved.emails,
+  })) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+test("Jenny's demo view keeps the accounting tab and opens only her demo rows", async () => {
+  assert.equal(showAccountingNav({ role: "admin" }), true);
+  assert.equal(showAccountingNav({ role: "accounting", accountingOnly: true }), true);
+  assert.equal(showAccountingNav({ role: "rep", canAccount: true, personalDemo: true }), true);
+  assert.equal(showAccountingNav({ role: "rep" }), false);
+
+  const saved = {
+    users: process.env.DASHBOARD_CLERK_USERS,
+    secret: process.env.CLERK_SECRET_KEY,
+  };
+  process.env.CLERK_SECRET_KEY = "test-clerk-secret";
+  process.env.DASHBOARD_CLERK_USERS = JSON.stringify({
+    "lead@example.com": { name: "Admin", role: "admin", demoRep: "Jenny" },
+    "ada@example.com": { name: "Ada", role: "rep", rep: "Ada Example" },
+  });
+  setClerkDepsForTests({
+    async verifyToken(token) {
+      return { sub: token };
+    },
+    async getUser(id) {
+      return {
+        primaryEmailAddressId: "idn_1",
+        emailAddresses: [{
+          id: "idn_1",
+          emailAddress: id === "lead" ? "lead@example.com" : "ada@example.com",
+          verification: { status: "verified" },
+        }],
+      };
+    },
+  });
+  resetMemoryStore();
+  await writeCommission({
+    version: 1,
+    reps: [
+      { rep: "Dana Hojnacki", rows: [row({ zoho: "WT-REAL", job_no: "WT-REAL", client: "Real Sample" })] },
+      { rep: "Jenny", rows: [row({ rep: "Jenny", zoho: "WT-03725", job_no: "WT-03725", client: "Demo Shop", admin_approved: false, total_comm: 0 })] },
+    ],
+  });
+  const headers = { authorization: "Bearer lead" };
+  const real = await accountingApi({ method: "GET", url: "/api/data/accounting", headers, query: {} });
+  assert.equal(real.status, 200);
+  assert.equal(real.body.demoView, false);
+  assert.equal(real.body.jobs.length, 2);
+  const demo = await accountingApi({ method: "GET", url: "/api/data/accounting?view=demo", headers, query: { view: "demo" } });
+  assert.equal(demo.status, 200);
+  assert.equal(demo.body.demoView, true);
+  assert.equal(demo.body.jobs.length, 1);
+  assert.equal(demo.body.jobs[0].zoho, "WT-03725");
+  assert.equal(demo.body.jobs[0].demo, true);
+  assert.equal(JSON.stringify(demo.body).includes("Real Sample"), false);
+  const opened = await accountingApi({
+    method: "GET",
+    url: `/api/data/accounting?view=demo&job=${demo.body.jobs[0].id}`,
+    headers,
+    query: { view: "demo", job: demo.body.jobs[0].id },
+  });
+  assert.equal(opened.status, 200);
+  assert.equal(opened.body.demoView, true);
+  assert.equal(opened.body.job.header.zoho, "WT-03725");
+  const rep = await accountingApi({ method: "GET", url: "/api/data/accounting?view=demo", headers: { authorization: "Bearer ada" }, query: { view: "demo" } });
+  assert.equal(rep.status, 403);
+  const page = renderAccountingPage({
+    tab: "jobs",
+    demoView: true,
+    company: "all",
+    rep: "all",
+    status: "all",
+    q: "",
+    list: demo.body,
+  });
+  assert.match(page, /Demo view/);
+  assert.match(page, /WT-03725/);
+  assert.match(page, /Jenny \(demo\)/);
+  setClerkDepsForTests(null);
+  for (const [key, value] of Object.entries({
+    DASHBOARD_CLERK_USERS: saved.users,
+    CLERK_SECRET_KEY: saved.secret,
   })) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;

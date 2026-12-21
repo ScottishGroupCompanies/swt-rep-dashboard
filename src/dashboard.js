@@ -687,7 +687,12 @@ function refreshCareer(data) {
 }
 
 function seesAccounting(data) {
-  return data?.role === "admin" || data?.role === "accounting" || data?.accountingOnly === true;
+  return data?.canAccount === true || data?.role === "admin" || data?.role === "accounting" || data?.accountingOnly === true;
+}
+
+function accountingParams(params) {
+  if (view.mode === "demo" && current?.personalDemo) params.set("view", "demo");
+  return params;
 }
 
 function sectionButtons(data, onCommissions, onAccounting) {
@@ -717,7 +722,7 @@ async function refreshAccounting() {
     if (accounting.status !== "all") params.set("status", accounting.status);
     if (accounting.q) params.set("q", accounting.q);
   }
-  const response = await fetch(`/api/data/accounting?${params}`, {
+  const response = await fetch(`/api/data/accounting?${accountingParams(params)}`, {
     credentials: "same-origin",
     headers: await clerkHeaders(),
   });
@@ -729,6 +734,7 @@ async function refreshAccounting() {
     return;
   }
   accounting.error = "";
+  accounting.demoView = Boolean(body.demoView);
   if (body.tab === "payroll") {
     accounting.payroll = body.payroll;
     accounting.period = body.payroll?.period?.start || accounting.period;
@@ -743,7 +749,7 @@ async function refreshAccounting() {
 }
 
 async function postAccounting(payload) {
-  const response = await fetch("/api/data/accounting", {
+  const response = await fetch(`/api/data/accounting?${accountingParams(new URLSearchParams())}`, {
     method: "POST",
     credentials: "same-origin",
     headers: { "content-type": "application/json", ...(await clerkHeaders()) },
@@ -756,6 +762,7 @@ async function postAccounting(payload) {
     return;
   }
   accounting.error = "";
+  accounting.demoView = Boolean(body.demoView);
   accounting.job = body.job;
   accounting.jobId = body.job?.id || accounting.jobId;
   if (current) render(current);
@@ -836,7 +843,7 @@ function handleAccountingClick(event) {
 async function downloadPayroll() {
   const params = new URLSearchParams({ tab: "payroll", format: "csv" });
   if (accounting.period) params.set("period", accounting.period);
-  const response = await fetch(`/api/data/accounting?${params}`, { credentials: "same-origin", headers: await clerkHeaders() });
+  const response = await fetch(`/api/data/accounting?${accountingParams(params)}`, { credentials: "same-origin", headers: await clerkHeaders() });
   const body = await response.json().catch(() => ({}));
   if (!response.ok || !body.csv) {
     accounting.error = body.error || "The CSV could not be exported.";
@@ -872,7 +879,9 @@ function render(data) {
         ? "Accounting"
         : `${data.viewer} · ${data.companyLabel || "Sales"}`;
   document.getElementById("pageSub").textContent = onAccounting
-    ? accounting.tab === "payroll"
+    ? data.personalDemo && view.mode === "demo"
+      ? "Demo view. Jenny's demo rows only, so Approve and Accounting show the same jobs."
+      : accounting.tab === "payroll"
       ? "One pay period at a time. Admin-approved commissions only."
       : "Every rep's commission jobs. Edits stay here and are not written back to Zoho."
     : onCommissions

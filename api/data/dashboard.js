@@ -103,7 +103,9 @@ function scopeSession(viewer, query) {
 }
 
 function annotate(result, viewer) {
-  if (viewer.demoRep && result?.body && typeof result.body === "object") {
+  if (!result?.body || typeof result.body !== "object") return result;
+  if (viewer.role === "admin" || viewer.role === "accounting") result.body.canAccount = true;
+  if (viewer.demoRep) {
     result.body.demoRep = viewer.demoRep;
     result.body.personalDemo = isJennyName(viewer.demoRep);
   }

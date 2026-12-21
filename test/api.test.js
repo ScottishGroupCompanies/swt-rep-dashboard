@@ -396,11 +396,15 @@ test("demo view matches that rep and is ignored without demoRep", async () => {
   assert.equal(asDemo.body.personalDemo, true);
   assert.equal(asDemo.body.commission.scope, "rep");
   assert.equal(asDemo.body.kpis.sales, 100);
-  const { demoRep: shown, personalDemo: demoFlag, ...demoBody } = asDemo.body;
+  assert.equal(asDemo.body.canAccount, true);
+  assert.equal(asRep.body.canAccount, undefined);
+  const { demoRep: shown, personalDemo: demoFlag, canAccount: demoAccount, ...demoBody } = asDemo.body;
   assert.equal(shown, "Jenny");
   assert.equal(demoFlag, true);
-  const { personalDemo: repFlag, ...repBody } = asRep.body;
+  assert.equal(demoAccount, true);
+  const { personalDemo: repFlag, canAccount: repAccount, ...repBody } = asRep.body;
   assert.equal(repFlag, undefined);
+  assert.equal(repAccount, undefined);
   assert.deepEqual(demoBody, repBody);
 
   const ada = await dashboard({
@@ -422,6 +426,7 @@ test("demo view matches that rep and is ignored without demoRep", async () => {
     url: "/api/data/dashboard?company=SWT&view=demo",
   });
   assert.equal(mine.body.role, "rep");
+  assert.equal(mine.body.canAccount, true);
   assert.equal(mine.body.demoRep, "Ada Example");
   assert.equal(mine.body.personalDemo, false);
   assert.equal(mine.body.kpis.sales, 90);
@@ -436,6 +441,7 @@ test("demo view matches that rep and is ignored without demoRep", async () => {
     url: "/api/data/dashboard?company=SWT",
   });
   assert.equal(adminView.body.role, "admin");
+  assert.equal(adminView.body.canAccount, true);
   assert.equal(adminView.body.demoRep, "Jenny");
   assert.equal(adminView.body.personalDemo, true);
   assert.equal(adminView.body.commission.scope, "all");

@@ -226,10 +226,15 @@ function payroll(state) {
   </section>`;
 }
 
+export function showAccountingNav(data) {
+  return data?.canAccount === true || data?.role === "admin" || data?.role === "accounting" || data?.accountingOnly === true;
+}
+
 export function renderAccountingPage(state) {
   const tab = state.tab === "payroll" ? "payroll" : "jobs";
   const error = state.error ? `<p class="notice">${esc(state.error)}</p>` : "";
-  const body = tab === "payroll" ? payroll(state) : state.job ? breakdown(state.job) : `<section class="card"><h2>Commission jobs</h2><p class="caption">${state.list ? `${state.list.count || 0} jobs` : "Loading jobs."} SWT and SSG. SHI is later. Edits stay on this accounting view.</p>${agreeNotice(state.list?.jobs)}${jobTable(state.list)}</section>`;
+  const demoNote = state.demoView ? `<p class="notice">Demo view. These are Jenny's demo rows.</p>` : "";
+  const body = tab === "payroll" ? `${demoNote}${payroll(state)}` : state.job ? `${demoNote}${breakdown(state.job)}` : `<section class="card"><h2>Commission jobs</h2><p class="caption">${state.list ? `${state.list.count || 0} jobs` : "Loading jobs."} SWT and SSG. SHI is later. Edits stay on this accounting view.</p>${demoNote}${agreeNotice(state.list?.jobs)}${jobTable(state.list)}</section>`;
   return `<div class="accounting">
     <div class="switch accounting-tabs">
       <button type="button" data-accounting-tab="jobs" class="${tab === "jobs" ? "active" : ""}" aria-pressed="${tab === "jobs"}">Commission breakdowns</button>
