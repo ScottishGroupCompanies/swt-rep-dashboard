@@ -227,6 +227,11 @@ async function load() {
       showGate();
       return;
     }
+    if (view.mode === "demo" && view.company === "SGC") {
+      view.company = null;
+      await load();
+      return;
+    }
     document.getElementById("dash").innerHTML = `<section class="card"><p>${esc(denied.error || "The dashboard could not be loaded.")}</p></section>`;
     return;
   }
@@ -1396,6 +1401,8 @@ document.body.addEventListener("click", (event) => {
     if (next === "demo") {
       view.rep = null;
       view.section = "sales";
+      view.company = null;
+      view.year = null;
     }
     load();
     return;

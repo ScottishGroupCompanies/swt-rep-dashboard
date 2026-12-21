@@ -18,7 +18,7 @@ Display names in the dashboard are the first name only (`Ada Example` is shown a
 
 On the admin company view, pick two or more reps, then Year vs year, Month vs month, or Quarter vs quarter. Quarters are calendar quarters of Month Sold on that sheet tab. Check “Second period” to put the same reps side by side for another year, month, or quarter. Rep logins cannot request that comparison.
 
-The admin view opens on **SGC**, the three companies together: 2025 versus 2026, a same-date year-to-date line, monthly and quarterly charts, 2026 mix, the top five reps, and the largest jobs. That view has no rep comparison and no recent-jobs list. A rep login never receives it. Jenny's demo view sees only her own sales and commissions. Her sales totals use every job total on her demo commission sheet, and that sheet is not mixed into any other dashboard. SHI commissions are not part of this dashboard.
+The admin view opens on **SGC**, the three companies together: 2025 versus 2026, a same-date year-to-date line, monthly and quarterly charts, 2026 mix, the top five reps, and the largest jobs. That view has no rep comparison and no recent-jobs list. A rep login never receives it. Jenny's demo view sees only her own sales and commissions. Her sales totals use the admin-approved job totals on her demo commission sheet. Unapproved rows wait on Approve and stay out of those totals, charts, and payouts. That sheet is not mixed into any other dashboard. SHI commissions are not part of this dashboard.
 
 `DASHBOARD_LOGINS` is no longer read. Sign-out still clears any old `sgc_session` cookie.
 
