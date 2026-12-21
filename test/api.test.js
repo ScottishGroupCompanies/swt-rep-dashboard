@@ -7,7 +7,8 @@ import { handle as session } from "../api/auth/session.js";
 import { handle as ingest } from "../api/ingest/data.js";
 import { handle as commission } from "../api/ingest/commission.js";
 import { setClerkDepsForTests } from "../api/lib/clerk.js";
-import { memoryCommission, readSnapshot, resetMemoryStore } from "../api/lib/store.js";
+import { handle as approval } from "../api/data/approval.js";
+import { memoryCommission, readApprovals, readSnapshot, resetMemoryStore } from "../api/lib/store.js";
 
 process.env.DATA_STORE = "memory";
 process.env.DATA_INGEST_TOKEN = "ingest-test-token";
@@ -292,14 +293,17 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
     url: "/api/data/dashboard?company=SWT",
   });
   assert.equal(jennyDash.body.role, "rep");
-  assert.equal(jennyDash.body.kpis.sales, 140);
+  assert.equal(jennyDash.body.kpis.sales, 100);
   assert.deepEqual(
     jennyDash.body.recent.map((job) => [job.quote, job.amount]),
-    [
-      ["J-11", 40],
-      ["J-10", 100],
-    ],
+    [["J-10", 100]],
   );
+  assert.equal(jennyDash.body.commission.approval.open, true);
+  assert.equal(jennyDash.body.commission.approval.items[0].jobNo, "J-11");
+  assert.equal(jennyDash.body.commission.approval.items[0].sale, 40);
+  assert.equal(adaDash.body.commission.approval.open, false);
+  assert.deepEqual(adaDash.body.commission.approval.items, []);
+  assert.equal(adaDash.body.commission.totals.approved, 40);
   assert.equal(jennyDash.body.commission.totals.approved, 30);
   assert.equal(jennyDash.body.commission.pending.totalComm, 9);
   assert.equal(jennyDash.body.commission.pending.rows[0].client, "Waiting Sample");
@@ -316,6 +320,7 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
     headers: as("admin"),
     url: "/api/data/dashboard?company=SWT",
   });
+  assert.equal(admin.body.commission.approval, null);
   assert.equal(admin.body.commission.scope, "all");
   assert.equal(admin.body.demoRep, undefined);
   assert.equal(admin.body.personalDemo, undefined);
@@ -461,5 +466,122 @@ test("demo view matches that rep and is ignored without demoRep", async () => {
   const adaSession = await session({ method: "GET", headers: as("ada") });
   assert.equal(adaSession.body.demoRep, undefined);
   assert.equal(adaSession.body.role, "rep");
+});
+
+test("demo agree and dispute persist, and a real rep queue stays empty", async () => {
+  await ingest(post(upload, { authorization: "Bearer ingest-test-token" }));
+  const adaSheet = await commission(
+    post(
+      commissionRep("Ada Example", [
+        commissionSheet("swt", "SWT 2026", [
+          ["Ada Approved", "Z-A", "A-1", "", "", "", "CO", "3/2/2026", 80, 20, 10, "TRUE", "", 10, "FALSE", "", 0, "", "", "TRUE", "", "TRUE"],
+          ["Ada Waiting", "Z-B", "A-2", "", "", "", "CO", "4/4/2026", 50, 7, 7, "FALSE", "", 0, "FALSE", "", -2, "", "", "FALSE", "", "FALSE"],
+        ]),
+      ]),
+      { authorization: "Bearer commission-test-token" },
+    ),
+  );
+  assert.equal(adaSheet.status, 200);
+  const jenny = await commission(
+    post(
+      commissionRep("Jenny", [
+        commissionSheet("swt", "SWT 2026", [
+          ["Demo Approved", "Z-1", "D-1", "", "", "", "CO", "3/2/2026", 100, 30, 20, "TRUE", "", 10, "FALSE", "", 0, "", "", "TRUE", "", "TRUE"],
+          ["Demo Open", "Z-2", "D-2", "", "", "", "CO", "4/4/2026", 40, 9, 9, "FALSE", "", 0, "FALSE", "", -4, "", "looks low", "FALSE", "", "FALSE"],
+          ["Demo Other", "Z-3", "D-3", "", "", "", "CO", "5/5/2026", 25, 5, 5, "FALSE", "", 0, "FALSE", "", 1, "", "", "FALSE", "", "FALSE"],
+        ]),
+      ]),
+      { authorization: "Bearer commission-test-token" },
+    ),
+  );
+  assert.equal(jenny.status, 200);
+
+  const ada = await dashboard({ method: "GET", headers: as("ada"), url: "/api/data/dashboard?company=SWT" });
+  assert.equal(ada.body.commission.approval.open, false);
+  assert.deepEqual(ada.body.commission.approval.items, []);
+  assert.equal(ada.body.commission.pending.rows.some((row) => row.jobNo === "A-2"), true);
+  assert.equal(ada.body.commission.totals.approved, 20);
+  assert.equal(ada.body.kpis.sales, 90);
+
+  const denied = await approval(post({ decision: "agree", company: "SWT", jobNo: "A-2", quote: "Z-B", note: "no" }, as("ada")));
+  assert.equal(denied.status, 403);
+  const adaAfter = await dashboard({ method: "GET", headers: as("ada"), url: "/api/data/dashboard?company=SWT" });
+  assert.equal(adaAfter.body.kpis.sales, 90);
+  assert.equal(adaAfter.body.commission.totals.approved, 20);
+  assert.equal(adaAfter.body.commission.pending.totalComm, 7);
+
+  const demo = await dashboard({
+    method: "GET",
+    headers: as("lead"),
+    url: "/api/data/dashboard?company=SWT&view=demo",
+  });
+  assert.equal(demo.body.personalDemo, true);
+  assert.equal(demo.body.commission.approval.open, true);
+  assert.deepEqual(
+    demo.body.commission.approval.items.map((item) => [item.quote, item.jobNo, item.sale, item.commission]),
+    [
+      ["Z-3", "D-3", 25, 5],
+      ["Z-2", "D-2", 40, 9],
+    ],
+  );
+  assert.equal(demo.body.commission.approval.items[1].breakdown.find((line) => line.label === "Over / under").amount, -4);
+  assert.equal(demo.body.commission.totals.approved, 30);
+  assert.equal(demo.body.kpis.sales, 100);
+  assert.equal(JSON.stringify(demo.body.commission.schedule).includes("D-2"), false);
+  assert.equal(JSON.stringify(demo.body.commission.swt.rows).includes("D-2"), false);
+
+  const missingView = await approval(post({ decision: "agree", company: "SWT", jobNo: "D-2", quote: "Z-2" }, as("lead")));
+  assert.equal(missingView.status, 403);
+  const approvedRow = await approval(post({ decision: "agree", company: "SWT", jobNo: "D-1", quote: "Z-1", view: "demo" }, as("lead")));
+  assert.equal(approvedRow.status, 404);
+
+  const agree = await approval(
+    post({ decision: "agree", company: "SWT", jobNo: "D-2", quote: "Z-2", note: "Looks right", view: "demo" }, as("lead")),
+  );
+  assert.equal(agree.status, 200);
+  assert.equal(agree.body.decision, "agree");
+  const dispute = await approval(
+    post({ decision: "dispute", company: "SWT", jobNo: "D-3", quote: "Z-3", note: "Rate is off", view: "demo" }, as("lead")),
+  );
+  assert.equal(dispute.status, 200);
+
+  const again = await dashboard({
+    method: "GET",
+    headers: as("lead"),
+    url: "/api/data/dashboard?company=SWT&view=demo",
+  });
+  const agreed = again.body.commission.approval.items.find((item) => item.jobNo === "D-2");
+  const disputed = again.body.commission.approval.items.find((item) => item.jobNo === "D-3");
+  assert.equal(agreed.response.decision, "agree");
+  assert.equal(agreed.response.note, "Looks right");
+  assert.ok(agreed.response.at);
+  assert.equal(disputed.response.decision, "dispute");
+  assert.equal(disputed.response.note, "Rate is off");
+  assert.equal(again.body.commission.totals.approved, 30);
+  assert.equal(again.body.kpis.sales, 100);
+  const stored = await readApprovals();
+  assert.equal(stored.responses.length, 2);
+  assert.equal(stored.responses.every((row) => row.rep === "Jenny" && row.demo === true), true);
+  assert.equal(JSON.stringify(stored).includes("Demo Open"), false);
+  assert.equal(JSON.stringify(stored).includes("Looks right"), true);
+
+  const repReset = await approval(post({ action: "reset-demo" }, as("ada")));
+  assert.equal(repReset.status, 403);
+  const adminReset = await approval(post({ action: "reset-demo" }, as("admin")));
+  assert.equal(adminReset.status, 403);
+  assert.equal((await readApprovals()).responses.length, 2);
+  const reset = await approval(post({ action: "reset-demo" }, as("lead")));
+  assert.equal(reset.status, 200);
+  const cleared = await dashboard({
+    method: "GET",
+    headers: as("lead"),
+    url: "/api/data/dashboard?company=SWT&view=demo",
+  });
+  assert.equal(cleared.body.commission.approval.items.every((item) => !item.response), true);
+  assert.equal((await readApprovals()).responses.length, 0);
+
+  const adminView = await dashboard({ method: "GET", headers: as("lead"), url: "/api/data/dashboard?company=SWT" });
+  assert.equal(adminView.body.commission.approval, null);
+  assert.equal(JSON.stringify(adminView.body.commission).includes("Demo Open"), false);
 });
 });

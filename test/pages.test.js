@@ -5,6 +5,7 @@ import * as clerkConfig from "../functions/api/auth/clerk-config.js";
 import * as logout from "../functions/api/auth/logout.js";
 import * as session from "../functions/api/auth/session.js";
 import * as dashboard from "../functions/api/data/dashboard.js";
+import * as approval from "../functions/api/data/approval.js";
 import * as commission from "../functions/api/ingest/commission.js";
 import * as ingest from "../functions/api/ingest/data.js";
 import { setClerkDepsForTests } from "../api/lib/clerk.js";
@@ -32,6 +33,7 @@ const ROUTES = [
   ["/api/auth/session", session],
   ["/api/auth/logout", logout],
   ["/api/data/dashboard", dashboard],
+  ["/api/data/approval", approval],
   ["/api/ingest/data", ingest],
   ["/api/ingest/commission", commission],
 ];
@@ -156,12 +158,13 @@ describe("pages functions", { concurrency: false }, () => {
     assert.equal(typeof client.users.getUser, "function");
   });
 
-  test("the six function files export onRequest for the API routes", () => {
+  test("the function files export onRequest for the API routes", () => {
     assert.deepEqual(ROUTES.map(([path]) => path), [
       "/api/auth/clerk-config",
       "/api/auth/session",
       "/api/auth/logout",
       "/api/data/dashboard",
+      "/api/data/approval",
       "/api/ingest/data",
       "/api/ingest/commission",
     ]);

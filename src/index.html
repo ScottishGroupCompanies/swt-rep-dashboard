@@ -232,6 +232,49 @@
     .list-status { color: var(--muted); font-size: .78rem; font-weight: 600; }
     .list-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .card .list-footer button { padding: 6px 12px; font-size: .75rem; background: #fff; }
+    .approval-list { display: flex; flex-direction: column; gap: 12px; }
+    .approval-item { border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: #fff; min-width: 0; }
+    .approval-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 18px; align-items: flex-start; }
+    .approval-quote-block { min-width: 0; }
+    .approval-quote-block .label, .approval-amounts .label { font-size: .72rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+    .approval-quote { font-size: 1.35rem; font-weight: 700; color: var(--navy); letter-spacing: -.02em; overflow-wrap: anywhere; }
+    .approval-meta { color: var(--muted); font-size: .82rem; margin: 4px 0 0; overflow-wrap: anywhere; }
+    .approval-amounts { display: grid; grid-template-columns: repeat(2, minmax(120px, 1fr)); gap: 10px; min-width: min(100%, 280px); }
+    .approval-amounts .value { font-size: 1.2rem; font-weight: 700; color: var(--navy); margin-top: 2px; }
+    .approval-math { display: grid; gap: 0; margin: 12px 0 0; }
+    .approval-math div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+    .approval-math dt { color: var(--muted); font-weight: 600; }
+    .approval-math dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+    .approval-result { margin-top: 12px; }
+    .approval-status { margin: 0; font-weight: 700; }
+    .approval-status.agree { color: var(--ok); }
+    .approval-status.dispute { color: var(--danger); }
+    .approval-saved-note { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .approval-note-label { display: block; margin-top: 12px; color: var(--muted); font-size: .78rem; font-weight: 600; }
+    .approval-note-label span { font-weight: 500; }
+    .approval-note-label textarea {
+      display: block; width: 100%; margin-top: 6px; min-height: 64px; resize: vertical;
+      border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit;
+      font-size: .95rem; font-weight: 500; color: var(--ink); background: #fff;
+    }
+    .approval-note-label textarea:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+    .approval-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .approval-actions button { min-height: 44px; padding: 10px 18px; }
+    .approval-actions button.chosen[data-approval-decision="agree"] { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .approval-actions button.chosen[data-approval-decision="dispute"] { background: var(--danger); color: #fff; border-color: var(--danger); }
+    .approval-actions button:disabled { opacity: .6; cursor: wait; }
+    .approval-error { color: var(--danger); font-size: .85rem; margin: 8px 0 0; }
+    .approval-error[hidden] { display: none; }
+    @media (max-width: 800px) {
+      .approval-top { flex-direction: column; }
+      .approval-amounts { width: 100%; }
+      .approval-actions button { flex: 1 1 140px; }
+    }
+    @media (max-width: 520px) {
+      .approval-amounts { grid-template-columns: 1fr; }
+      .approval-actions { flex-direction: column; }
+      .approval-actions button { width: 100%; }
+    }
   </style>
 </head>
 <body class="locked">

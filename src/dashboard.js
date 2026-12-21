@@ -1,4 +1,4 @@
-import { renderCommissionPage } from "./commission-page.js";
+import { omitQueuedPending, renderApprovalSection, renderCommissionPage } from "./commission-page.js";
 import { change, comparePeriods, orientPeriods, periodChange, presets, topStates, typeRows } from "./compare.js";
 import { canonicalMonth } from "./months.js";
 import { compareReps, periodLabel } from "./rep-compare.js";
@@ -713,7 +713,7 @@ function render(data) {
   }
 
   if (data.empty) {
-    document.getElementById("dash").innerHTML = `<section class="card"><h2>Waiting for sales data</h2><p>${esc(data.message || "No sales file has been uploaded yet.")}</p></section>`;
+    document.getElementById("dash").innerHTML = `${approvalSection(data)}<section class="card"><h2>Waiting for sales data</h2><p>${esc(data.message || "No sales file has been uploaded yet.")}</p></section>`;
     return;
   }
 
@@ -721,6 +721,7 @@ function render(data) {
   const monthKeys = [...new Set((data.jobs || []).map((job) => canonicalMonth(job.month, job.year)).filter(Boolean))].sort();
   const compareMonths = compareMonthKeys(data.jobs || []);
   document.getElementById("dash").innerHTML = `
+    ${approvalSection(data)}
     <section class="kpi-grid">
       <article class="kpi accent"><div class="label">Sales</div><div class="value" id="kpiSales">${money.format(kpis.sales)}</div><div class="hint">${kpis.jobs} jobs on sheet ${esc(data.year || "")}</div></article>
       <article class="kpi"><div class="label">Jobs</div><div class="value">${kpis.jobs}</div><div class="hint">Every row on this sheet tab</div></article>
@@ -772,15 +773,19 @@ function render(data) {
   }
 }
 
+function approvalSection(data) {
+  return renderApprovalSection(data?.commission?.approval, { reset: Boolean(data?.personalDemo) });
+}
+
 function commissionPage(data) {
-  const rendered = renderCommissionPage(data.commission || {}, {
+  const rendered = renderCommissionPage(omitQueuedPending(data.commission || {}), {
     year: view.commissionYear || "all",
     month: view.commissionMonth || "",
     now: new Date(),
   });
   view.commissionYear = rendered.year;
   view.commissionMonth = rendered.month;
-  return rendered.html;
+  return `${approvalSection(data)}${rendered.html}`;
 }
 
 function drawCharts(data) {
@@ -1306,8 +1311,82 @@ function handleListClick(event) {
   return true;
 }
 
+function approvalError(node, message) {
+  if (!node) return;
+  node.hidden = false;
+  node.textContent = message || "Could not save that response.";
+}
+
+async function submitApproval(button) {
+  const card = button.closest("[data-approval-id]");
+  if (!card || button.disabled) return;
+  const note = card.querySelector("[data-approval-note]")?.value || "";
+  const buttons = [...card.querySelectorAll("button")];
+  const error = card.querySelector("[data-approval-error]");
+  if (error) error.hidden = true;
+  for (const item of buttons) item.disabled = true;
+  try {
+    const response = await fetch("/api/data/approval", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", ...(await clerkHeaders()) },
+      body: JSON.stringify({
+        decision: button.dataset.approvalDecision,
+        company: card.dataset.approvalCompany,
+        jobNo: card.dataset.approvalJob,
+        quote: card.dataset.approvalQuote,
+        note,
+        view: view.mode === "demo" && demoRep ? "demo" : undefined,
+      }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      approvalError(error, body.error || "Could not save that response.");
+      for (const item of buttons) item.disabled = false;
+      return;
+    }
+    await load();
+  } catch {
+    approvalError(error, "Could not save that response.");
+    for (const item of buttons) item.disabled = false;
+  }
+}
+
+async function resetDemoApprovals() {
+  const root = document.getElementById("approve");
+  const error = root?.querySelector("[data-approval-reset-error]");
+  if (typeof window.confirm === "function" && !window.confirm("Reset the demo responses? Agree and dispute notes on these demo commissions will be cleared.")) return;
+  if (error) error.hidden = true;
+  try {
+    const response = await fetch("/api/data/approval", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", ...(await clerkHeaders()) },
+      body: JSON.stringify({ action: "reset-demo", view: "demo" }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      approvalError(error, body.error || "Could not reset the demo responses.");
+      return;
+    }
+    await load();
+  } catch {
+    approvalError(error, "Could not reset the demo responses.");
+  }
+}
+
 if (typeof document !== "undefined") {
 document.body.addEventListener("click", (event) => {
+  const approvalDecision = event.target.closest("[data-approval-decision]");
+  if (approvalDecision) {
+    void submitApproval(approvalDecision);
+    return;
+  }
+  const approvalReset = event.target.closest("[data-approval-reset]");
+  if (approvalReset) {
+    void resetDemoApprovals();
+    return;
+  }
   if (handleListClick(event)) return;
   const dashboardView = event.target.closest("[data-dashboard-view]");
   if (dashboardView && demoRep) {

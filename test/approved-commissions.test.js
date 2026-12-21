@@ -122,8 +122,9 @@ test("approved rows are kept and matched by header name, not column letter", () 
   assert.equal(prepared.snapshot.reps[0].rows.find((item) => item.job_no === "J-999").admin_approved, false);
   assert.equal(stored.includes("NOT-A-FIELD"), false);
   assert.equal(stored.includes("validator-off"), false);
-  assert.equal(stored.includes("Z-HIDE"), false);
   const row = prepared.snapshot.reps[0].rows.find((item) => item.job_no === "J-100");
+  assert.equal(row.zoho, "Z-HIDE");
+  assert.equal(row.over_under, -500);
   assert.equal(row.client, "Pinetree Sample");
   assert.equal(row.date_sold, "2026-03-02");
   assert.equal(row.job_total, 10000);
@@ -247,7 +248,7 @@ test("uploading one rep replaces only that rep", () => {
   assert.equal(adaOnly.swt.rows.some((row) => row.client === "Pinetree Sample"), true);
 });
 
-test("Jenny's sales use every job total and pending commission stays out of the approved total", () => {
+test("Jenny's sales use approved job totals and pending commission stays out of the approved total", () => {
   const prepared = prepareCommissionSnapshot({
     reps: [
       {
@@ -270,15 +271,21 @@ test("Jenny's sales use every job total and pending commission stays out of the 
     jobs.map((job) => [job.company, job.quote_no, job.date_sold, job.amount, job.month, job.year]),
     [
       ["SSG", "J-3", "2026-05-01", 25, "2026-05", "2026"],
-      ["SWT", "J-2", "2026-04-04", 40, "2026-04", "2026"],
       ["SWT", "J-1", "2026-03-02", 100, "2026-03", "2026"],
     ],
   );
-  const view = commissionView(prepared.snapshot, "Jenny");
+  const view = commissionView(prepared.snapshot, "Jenny", { approval: "demo" });
   assert.equal(view.totals.approved, 35);
   assert.equal(view.pending.count, 1);
   assert.equal(view.pending.totalComm, 9);
   assert.equal(view.pending.rows[0].jobNo, "J-2");
+  assert.equal(view.approval.open, true);
+  assert.equal(view.approval.items.length, 1);
+  assert.equal(view.approval.items[0].quote, "J-2");
+  assert.equal(view.approval.items[0].sale, 40);
+  assert.equal(view.approval.items[0].commission, 9);
+  assert.equal(JSON.stringify(view.schedule).includes("J-2"), false);
+  assert.equal(JSON.stringify(view.totals).includes("9"), false);
   const hidden = commissionView(prepared.snapshot, null, { all: true, omitDemo: true });
   assert.equal(hidden.totals.approved, 0);
   assert.equal(hidden.pending.count, 0);

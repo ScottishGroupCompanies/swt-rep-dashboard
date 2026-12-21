@@ -64,6 +64,90 @@ function filterBlock(block, year) {
   return { ...(block || {}), rows, reps, totals: totalsFromPublic(rows) };
 }
 
+export function omitQueuedPending(commission) {
+  const source = commission || {};
+  const queue = source.approval?.open ? source.approval.items || [] : [];
+  if (!queue.length) return source;
+  const hidden = new Set(queue.map((item) => `${item.company}:${item.jobNo || item.quote || ""}`));
+  const rows = (source.pending?.rows || []).filter((row) => !hidden.has(`${row.company}:${row.jobNo || ""}`));
+  if (rows.length === (source.pending?.rows || []).length) return source;
+  const cents = (field) => rows.reduce((total, row) => total + Math.round((Number(row[field]) || 0) * 100), 0);
+  return {
+    ...source,
+    pending: {
+      ...(source.pending || {}),
+      count: rows.length,
+      totalComm: cents("totalComm") / 100,
+      jobTotal: cents("jobTotal") / 100,
+      rows,
+    },
+  };
+}
+
+function approvalValue(line) {
+  if (line?.text != null && line.text !== "") return esc(line.text);
+  return money.format(line?.amount || 0);
+}
+
+function approvalBreakdown(lines) {
+  if (!lines?.length) return "";
+  return `<dl class="approval-math">${lines
+    .map((line) => `<div><dt>${esc(line.label)}</dt><dd>${approvalValue(line)}</dd></div>`)
+    .join("")}</dl>`;
+}
+
+function approvalResult(response) {
+  if (!response || (response.decision !== "agree" && response.decision !== "dispute")) return "";
+  const word = response.decision === "dispute" ? "You disputed" : "You agreed";
+  const note = response.note ? `<p class="approval-saved-note">${esc(response.note)}</p>` : "";
+  return `<div class="approval-result"><p class="approval-status ${response.decision}">${word}</p>${note}</div>`;
+}
+
+function approvalItemCard(item) {
+  const response = item.response || null;
+  const meta = [];
+  if (item.zoho && item.jobNo && item.zoho !== item.jobNo) meta.push(`Job ${item.jobNo}`);
+  if (item.company) meta.push(item.company);
+  if (item.client) meta.push(item.client);
+  const agreed = response?.decision === "agree";
+  const disputed = response?.decision === "dispute";
+  return `<article class="approval-item" data-approval-id="${esc(item.id)}" data-approval-company="${esc(item.company)}" data-approval-job="${esc(item.jobNo)}" data-approval-quote="${esc(item.quote)}">
+    <div class="approval-top">
+      <div class="approval-quote-block">
+        <div class="label">Quote</div>
+        <div class="approval-quote">${esc(item.quote || "—")}</div>
+        ${meta.length ? `<p class="approval-meta">${esc(meta.join(" · "))}</p>` : ""}
+      </div>
+      <div class="approval-amounts">
+        <div><div class="label">Sale amount</div><div class="value">${money.format(item.sale || 0)}</div></div>
+        <div><div class="label">Commission</div><div class="value">${money.format(item.commission || 0)}</div></div>
+      </div>
+    </div>
+    ${approvalBreakdown(item.breakdown)}
+    ${approvalResult(response)}
+    <label class="approval-note-label">Note <span>(optional)</span>
+      <textarea data-approval-note maxlength="1000" rows="2" placeholder="Add a note if you want">${esc(response?.note || "")}</textarea>
+    </label>
+    <div class="approval-actions">
+      <button type="button" data-approval-decision="agree" class="${agreed ? "chosen" : ""}" aria-pressed="${agreed ? "true" : "false"}">Agree</button>
+      <button type="button" data-approval-decision="dispute" class="${disputed ? "chosen" : ""}" aria-pressed="${disputed ? "true" : "false"}">Dispute</button>
+    </div>
+    <p class="approval-error" data-approval-error role="alert" hidden></p>
+  </article>`;
+}
+
+export function renderApprovalSection(approval, options = {}) {
+  if (!approval) return "";
+  const reset = options.reset ? `<button type="button" data-approval-reset>Reset demo</button>` : "";
+  const head = `<div class="section-head"><h2>Approve</h2>${reset}</div>`;
+  const caption = `<p class="caption">Review each commission and agree or dispute. Nothing here is in your totals until accounting marks it admin approved.</p>`;
+  const items = approval.items || [];
+  if (!items.length) {
+    return `<section class="card" id="approve">${head}${caption}<p class="notice">Nothing waiting for your approval.</p></section>`;
+  }
+  return `<section class="card" id="approve">${head}${caption}<div class="approval-list">${items.map(approvalItemCard).join("")}</div><p class="approval-error" data-approval-reset-error role="alert" hidden></p></section>`;
+}
+
 export function applyCommissionYear(commission, year) {
   const source = commission || {};
   const years = commissionYears(source);

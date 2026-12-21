@@ -83,7 +83,7 @@ Zoho checkbox cells arrive as the strings `TRUE` and `FALSE`. Boolean `true` / `
 
 The sample amounts above are fake. In that example the server stores `J-100` and `J-200` as approved and stores `Dropped Sample` as pending. Pending rows stay off the approved totals. Send the unapproved rows again whenever you upload that company; a new upload replaces that rep's rows for the companies in the payload only. `Pre Tax $`, `Pre Tax`, and `Amount Pre Tax` are also accepted as the job total.
 
-Stored fields are job number, client, date sold, job total, total commission, 1st and 2nd commission, both payout dates, both paid flags, validated, and notes, plus rep, company, year, and tab. Zoho number, location, over/under, and validator note are not stored. A paid flag stays true when a payout date is present so an older reader still sees the mark. The dashboard decides paid versus scheduled from the date.
+Stored fields are job number, Zoho number, client, date sold, job total, total commission, over/under, 1st and 2nd commission, both payout dates, both paid flags, validated, and notes, plus rep, company, year, and tab. Charged, list price, and percent are stored when those columns are on the sheet. Location and validator note are not stored. A paid flag stays true when a payout date is present so an older reader still sees the mark. The dashboard decides paid versus scheduled from the date.
 
 Date Sold and payout dates may be `M/D/YYYY`, `M/D/YY`, or `YYYY-MM-DD`. Amounts may be numbers or text such as `$1,000.00`. A blank amount is stored as zero.
 
@@ -131,6 +131,6 @@ A rep login sees only the rows stored for that rep. Approved rows are split into
 
 The Commissions page lists every payday: upcoming dates first, then paid dates newest first. The year filter (`All years`, `2026`, `2025`, and any other year on the rep's rows) sits next to the Month Sold picker and applies to the totals, the payday list, and the job table.
 
-Jenny's demo view uses every stored job total on her demo sheet, approved and pending, with the date sold and job number. Those rows stay off every other view. Other people's sales come from the sales upload. A person with no commission sheet sees empty commissions and still sees their own sales.
+Jenny's demo view uses the job total of each admin-approved row on her demo sheet, with the date sold and job number. Unapproved demo rows are listed on Approve and stay out of her sales totals, charts, and commission payouts. Those rows stay off every other view. Other people's sales come from the sales upload. A person with no commission sheet sees empty commissions and still sees their own sales. Unapproved rows for every other rep stay on Pending admin approval and are not on Approve yet.
 
 An empty approved list shows an empty state. Rows are served only after sign-in. Re-upload a rep's sheet, including rows that are not approved, after this change. Older uploads kept only the approved rows, so pending rows and Jenny's unapproved job totals appear only after a new upload.

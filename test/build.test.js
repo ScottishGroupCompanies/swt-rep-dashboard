@@ -24,6 +24,12 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.match(favicon, /#1B2A4A/);
   assert.match(commissions, /No admin-approved commissions yet/);
   assert.match(commissions, /Pending admin approval/);
+  assert.match(commissions, /Nothing waiting for your approval/);
+  assert.match(commissions, /data-approval-decision="agree"/);
+  assert.match(commissions, /data-approval-decision="dispute"/);
+  assert.match(commissions, /Reset demo/);
+  assert.match(client, /\/api\/data\/approval/);
+  assert.match(html, /\.approval-actions/);
   assert.match(commissions, /data-collapse="pending"/);
   assert.match(commissions, /payout-upcoming/);
   assert.match(html, /\.list-footer/);

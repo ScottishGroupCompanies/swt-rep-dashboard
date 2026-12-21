@@ -2,7 +2,8 @@
  * Commission rows from a rep's SWT / SSG sheet.
  * Every data row is stored. Approved rows feed the commission totals.
  * Unapproved rows stay available for the pending list.
- * Jenny's sheet is a demo: it fills her personal sales, and no other view.
+ * Jenny's sheet is a demo. Her personal sales and charts use approved rows only.
+ * Unapproved demo rows are the Approve queue and stay out of totals and payouts.
  * Amounts are integer cents.
  */
 import { canonicalDate } from "./months.js";
@@ -29,6 +30,10 @@ const HEADER_FIELDS = [
   ["notes", ["notes", "note"]],
   ["loc", ["loc", "location"]],
   ["admin_approved", ["admin approved"]],
+  ["over_under", ["over/under", "over under", "over-under"]],
+  ["charged", ["charged", "amount charged", "charged $", "charged amount"]],
+  ["list_price", ["list", "list price", "list $", "list price $"]],
+  ["percent", ["percent", "pct", "%", "comm %", "commission %", "comm percent", "rate", "comm rate"]],
 ];
 
 const TRUE_VALUES = new Set(["true", "yes", "y", "x", "1", "checked", "on", "✓", "✔", "☑"]);
@@ -131,6 +136,22 @@ function yearOf(value, tab) {
   return match ? match[0] : "";
 }
 
+function percentText(value) {
+  const text = clip(value, 40);
+  if (!text || text === "-" || text.toLowerCase() === "n/a") return "";
+  if (text.includes("%")) return text.replace(/\s+/g, "");
+  const amount = Number(text.replace(/[$,\s]/g, ""));
+  if (!Number.isFinite(amount)) return text;
+  const shown = Math.abs(amount) < 1 ? amount * 100 : amount;
+  const digits = Number.isInteger(shown) ? String(shown) : shown.toFixed(2).replace(/\.?0+$/, "").replace(/\.$/, "");
+  return `${digits}%`;
+}
+
+function columnMoney(index, raw, field) {
+  if (index[field] == null) return null;
+  return moneyCents(cell(raw, index[field]));
+}
+
 function moneyCents(value) {
   if (value == null || value === "") return 0;
   if (typeof value === "number") {
@@ -184,7 +205,7 @@ function locateHeaders(headers) {
       paidChecks.push(position);
       return;
     }
-    if (/^zoho\b/.test(key) && index.zoho == null) {
+    if ((/^zoho\b/.test(key) || key === "quote" || key === "quote #" || key === "quote no" || key === "quote no." || key === "quote number") && index.zoho == null) {
       index.zoho = position;
       return;
     }
@@ -331,11 +352,16 @@ function sheetRow(raw, located, company, year, tab) {
     year,
     tab,
     job_no: clip(cell(raw, index.job_no), 80),
+    zoho: clip(cell(raw, index.zoho), 80),
     client: clip(cell(raw, index.client), 200),
     loc: clip(cell(raw, index.loc), 80),
     date_sold: dateSold(cell(raw, index.date_sold)),
     job_total: moneyCents(cell(raw, index.job_total)),
     total_comm: moneyCents(cell(raw, index.total_comm)),
+    over_under: columnMoney(index, raw, "over_under"),
+    charged: columnMoney(index, raw, "charged"),
+    list_price: columnMoney(index, raw, "list_price"),
+    percent: index.percent == null ? "" : percentText(cell(raw, index.percent)),
     first_commission: moneyCents(cell(raw, index.first_commission)),
     first_paid_date: paid.first_paid_date,
     first_paid: paid.first_paid,
@@ -404,6 +430,15 @@ function readSheets(rep, sheets, where, bucket, errors) {
   });
 }
 
+function optionalDollars(raw, ...keys) {
+  const present = keys.some((key) => raw[key] != null && raw[key] !== "");
+  if (!present) return null;
+  for (const key of keys) {
+    if (raw[key] != null && raw[key] !== "") return moneyCents(raw[key]);
+  }
+  return null;
+}
+
 function normalizedPayout(raw, which) {
   const camel = which === "first" ? "first" : "second";
   const dateRaw = raw[`${which}_paid_date`] ?? raw[`${camel}PaidDate`];
@@ -423,11 +458,16 @@ function normalizedRow(raw, company) {
     year,
     tab,
     job_no: clip(raw.job_no ?? raw.jobNo, 80),
+    zoho: clip(raw.zoho ?? raw.zoho_no ?? raw.zohoNo, 80),
     client: clip(raw.client, 200),
     loc: clip(raw.loc ?? raw.location, 80),
     date_sold: dateSold(raw.date_sold ?? raw.dateSold),
     job_total: moneyCents(raw.job_total ?? raw.jobTotal),
     total_comm: moneyCents(raw.total_comm ?? raw.totalComm),
+    over_under: optionalDollars(raw, "over_under", "overUnder"),
+    charged: optionalDollars(raw, "charged"),
+    list_price: optionalDollars(raw, "list_price", "listPrice"),
+    percent: percentText(raw.percent ?? raw.comm_percent ?? raw.commPercent),
     first_commission: moneyCents(raw.first_commission ?? raw.firstCommission),
     first_paid_date: first.date,
     first_paid: first.paid,
@@ -617,7 +657,9 @@ function rowsForAll(store) {
 }
 
 export function jennySalesJobs(store) {
-  return rowsForRep(store, JENNY_REP).map((row, index) => {
+  return rowsForRep(store, JENNY_REP)
+    .filter((row) => row.admin_approved !== false)
+    .map((row, index) => {
     const year = row.year || String(row.date_sold || "").slice(0, 4);
     const month = /^\d{4}-\d{2}/.test(row.date_sold || "") ? row.date_sold.slice(0, 7) : null;
     const loc = row.loc || "";
@@ -674,6 +716,34 @@ function companyBlock(rows, company, grouped, today) {
   return block;
 }
 
+function approvalItem(row) {
+  const zoho = row.zoho || "";
+  const jobNo = row.job_no || "";
+  const breakdown = [];
+  if (row.list_price != null) breakdown.push({ label: "List", amount: dollars(row.list_price) });
+  if (row.charged != null) breakdown.push({ label: "Charged", amount: dollars(row.charged) });
+  if (row.over_under != null) breakdown.push({ label: "Over / under", amount: dollars(row.over_under) });
+  if (row.percent) breakdown.push({ label: "Percent", text: row.percent });
+  breakdown.push({ label: "Total commission", amount: dollars(row.total_comm) });
+  return {
+    id: `${row.company}:${jobNo || zoho}`,
+    company: row.company,
+    quote: zoho || jobNo,
+    jobNo,
+    zoho,
+    client: hideKatie(row.client || ""),
+    sale: dollars(row.job_total),
+    commission: dollars(row.total_comm),
+    breakdown,
+  };
+}
+
+function approvalSection(rows, mode) {
+  if (mode === "closed") return { open: false, items: [] };
+  if (mode !== "demo") return null;
+  return { open: true, items: sortRows(rows).map(approvalItem) };
+}
+
 function pendingView(rows, grouped) {
   const sorted = sortRows(rows);
   return {
@@ -714,7 +784,14 @@ export function commissionView(store, repName, options = {}) {
     swt: companyBlock(approved, "SWT", all, today),
     ssg: companyBlock(approved, "SSG", all, today),
     pending: pendingView(pending, all),
+    approval: approvalSection(pending, options.approval),
   };
+}
+
+function storedCents(value) {
+  if (value == null || value === "") return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.round(amount) : null;
 }
 
 function cleanStoredRow(row) {
@@ -724,11 +801,16 @@ function cleanStoredRow(row) {
     year: clip(row.year, 4),
     tab: clip(row.tab, 40),
     job_no: clip(row.job_no, 80),
+    zoho: clip(row.zoho, 80),
     client: clip(row.client, 200),
     loc: clip(row.loc, 80),
     date_sold: clip(row.date_sold, 40),
     job_total: Number(row.job_total) || 0,
     total_comm: Number(row.total_comm) || 0,
+    over_under: storedCents(row.over_under),
+    charged: storedCents(row.charged),
+    list_price: storedCents(row.list_price),
+    percent: clip(row.percent, 40),
     first_commission: Number(row.first_commission) || 0,
     first_paid_date: paidDate(row.first_paid_date),
     first_paid: Boolean(row.first_paid) || Boolean(paidDate(row.first_paid_date)),

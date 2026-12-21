@@ -299,20 +299,20 @@ test("Jenny's demo view covers 2025 and 2026 sales, the career chart, and commis
   assert.equal(dash.body.viewer, "Jenny");
   assert.deepEqual(dash.body.years, ["2026", "2025"]);
   assert.equal(dash.body.year, "2026");
-  assert.equal(dash.body.kpis.sales, 600000);
-  assert.equal(dash.body.kpis.jobs, 28);
+  assert.equal(dash.body.kpis.sales, 450000);
+  assert.equal(dash.body.kpis.jobs, 25);
   assert.equal(dash.body.kpis.priorYear, "2025");
   assert.equal(dash.body.kpis.priorSales, 440000);
-  assert.equal(dash.body.kpis.yoy.diff, 160000);
+  assert.equal(dash.body.kpis.yoy.diff, 10000);
   assert.deepEqual(
     dash.body.career.map((point) => [point.year, point.label, point.sales, point.jobs]),
     [
       ["2025", "2025", 440000, 20],
-      ["2026", "2026 YTD", 600000, 28],
+      ["2026", "2026 YTD", 450000, 25],
     ],
   );
   assert.equal(dash.body.career.find((point) => point.year === "2025").byCompany.SWT.sales, 440000);
-  assert.equal(dash.body.career.find((point) => point.year === "2026").byCompany.SWT.sales, 600000);
+  assert.equal(dash.body.career.find((point) => point.year === "2026").byCompany.SWT.sales, 450000);
 
   const prior = buildDashboard(empty, session, { company: "SWT", year: "2025" }, prepared.snapshot, { today: TODAY });
   assert.equal(prior.body.year, "2025");
@@ -488,7 +488,7 @@ test("Jenny's demo sheet stays off real sales, company totals, and other people'
   assert.equal(shi.body.kpis.sales, 50);
 
   const demo = buildDashboard(snapshot, { role: "rep", name: "Jenny", rep: "Jenny" }, { company: "SWT", year: "2026" }, prepared.snapshot, { today: TODAY });
-  assert.equal(demo.body.kpis.sales, 600000);
+  assert.equal(demo.body.kpis.sales, 450000);
   assert.equal(JSON.stringify(demo.body).includes("REAL-1"), false);
   assert.equal(demo.body.commission.totals.approved, 79000);
 

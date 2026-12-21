@@ -1,0 +1,94 @@
+import { JENNY_REP, commissionView, isJennyName } from "../../src/approved-commissions.js";
+import {
+  clearDemoResponses,
+  findQueueItem,
+  notifyApprovalDecision,
+  prepareApprovalRecord,
+  recordApproval,
+} from "../../src/approval.js";
+import { queryOf, readJson, vercel } from "../lib/http.js";
+import { rejectViewer, resolveViewer } from "../lib/session.js";
+import { readApprovals, readCommission, storageMode, writeApprovals } from "../lib/store.js";
+
+function viewOf(query, body) {
+  if (query.view) return String(query.view);
+  return typeof body?.view === "string" ? body.view : "";
+}
+
+function jennyQueue(viewer, view) {
+  if (viewer.demoRep && isJennyName(viewer.demoRep) && view === "demo") return true;
+  return viewer.role === "rep" && isJennyName(viewer.rep);
+}
+
+export async function handle(req) {
+  if (req.method !== "POST") return { status: 405, body: { error: "Method not allowed." } };
+  const viewer = await resolveViewer(req);
+  const rejected = rejectViewer(viewer);
+  if (rejected) return rejected;
+  if (storageMode() === "unconfigured") return { status: 503, body: { error: "Storage is not configured." } };
+
+  const body = await readJson(req);
+  const view = viewOf(queryOf(req), body);
+  const now = new Date().toISOString();
+
+  if (body?.action === "reset-demo") {
+    if (viewer.role !== "admin" || !isJennyName(viewer.demoRep)) {
+      return { status: 403, body: { error: "Demo reset is admin only." } };
+    }
+    let existing = null;
+    try {
+      existing = await readApprovals();
+    } catch (error) {
+      if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+      return { status: 502, body: { error: "The demo responses could not be reset." } };
+    }
+    try {
+      await writeApprovals(clearDemoResponses(existing, now));
+    } catch (error) {
+      if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+      return { status: 502, body: { error: "The demo responses could not be reset." } };
+    }
+    return { status: 200, body: { ok: true } };
+  }
+
+  if (!jennyQueue(viewer, view)) {
+    return { status: 403, body: { error: "Nothing is waiting for your approval." } };
+  }
+  if (body?.decision !== "agree" && body?.decision !== "dispute") {
+    return { status: 400, body: { error: "Choose agree or dispute." } };
+  }
+
+  let store;
+  try {
+    store = await readCommission();
+  } catch (error) {
+    if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+    return { status: 502, body: { error: "Commission data could not be read." } };
+  }
+  const queue = commissionView(store, JENNY_REP, { approval: "demo" }).approval?.items || [];
+  const item = findQueueItem(queue, body);
+  if (!item) return { status: 404, body: { error: "That commission is not waiting for your approval." } };
+  const prepared = prepareApprovalRecord(item, { decision: body.decision, note: body.note, at: now });
+  if (prepared.error) return { status: 400, body: { error: prepared.error } };
+
+  let existing = null;
+  try {
+    existing = await readApprovals();
+  } catch (error) {
+    if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+    return { status: 502, body: { error: "The response could not be saved." } };
+  }
+  try {
+    await writeApprovals(recordApproval(existing, prepared.record));
+  } catch (error) {
+    if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+    return { status: 502, body: { error: "The response could not be saved." } };
+  }
+  await notifyApprovalDecision(prepared.record);
+  return {
+    status: 200,
+    body: { ok: true, decision: prepared.record.decision, quote: prepared.record.quote, at: prepared.record.at },
+  };
+}
+
+export default vercel(handle);

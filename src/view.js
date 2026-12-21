@@ -12,15 +12,23 @@ function jennyPersonalView(session) {
   return session?.role !== "admin" && isJennyName(session?.rep);
 }
 
+function approvalMode(session) {
+  if (jennyPersonalView(session)) return "demo";
+  if (session.role === "rep") return "closed";
+  return "off";
+}
+
 function dashboardCommission(store, session, repName, today) {
   return commissionView(store, repName, {
     all: session.role === "admin" && !repName,
     omitDemo: !jennyPersonalView(session),
     today,
+    approval: approvalMode(session),
   });
 }
 
 // Jenny's commission sheet is demo data. Use it only on her personal view.
+// Unapproved rows stay off those sales and charts. They wait on Approve.
 function withJennySales(snapshot, commissionStore) {
   const jobs = jennySalesJobs(commissionStore);
   if (!snapshot || !jobs.length) return snapshot;

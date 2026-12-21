@@ -1,10 +1,11 @@
+import { attachApprovalResponses } from "../../src/approval.js";
 import { commissionView, isJennyName } from "../../src/approved-commissions.js";
 import { COMPANIES, companyLabel } from "../../src/reps.js";
 import { mergeSales } from "../../src/sales.js";
 import { buildDashboard } from "../../src/view.js";
 import { queryOf, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
-import { readCommission, readHistoryAll, readSnapshot } from "../lib/store.js";
+import { readApprovals, readCommission, readHistoryAll, readSnapshot } from "../lib/store.js";
 
 function emptySnapshot() {
   return {
@@ -53,7 +54,7 @@ export async function handle(req) {
   const hasHistory = ["swt", "ssg", "shi"].some((key) => history?.[key]?.jobs?.length);
   if (!snapshot && !hasHistory) {
     if (session.role === "rep") {
-      return annotate(buildDashboard(emptySnapshot(), session, query, commissionStore), viewer);
+      return attachApprovals(annotate(buildDashboard(emptySnapshot(), session, query, commissionStore), viewer));
     }
     return annotate({
       status: 200,
@@ -66,7 +67,20 @@ export async function handle(req) {
       },
     }, viewer);
   }
-  return annotate(buildDashboard(mergeSales(snapshot || emptySnapshot(), history), session, query, commissionStore), viewer);
+  return attachApprovals(annotate(buildDashboard(mergeSales(snapshot || emptySnapshot(), history), session, query, commissionStore), viewer));
+}
+
+async function attachApprovals(result) {
+  const approval = result?.body?.commission?.approval;
+  if (!approval?.open || !Array.isArray(approval.items) || !approval.items.length) return result;
+  let stored = null;
+  try {
+    stored = await readApprovals();
+  } catch {
+    stored = null;
+  }
+  approval.items = attachApprovalResponses(approval.items, stored);
+  return result;
 }
 
 function scopeSession(viewer, query) {
