@@ -3,6 +3,7 @@ import { getBinding, getEnv } from "./env.js";
 const SALES_PATH = "sgc/sales-snapshot.json";
 const COMMISSION_PATH = "sgc/commission.json";
 const APPROVAL_PATH = "sgc/approval-responses.json";
+const ACCOUNTING_PATH = "sgc/accounting-edits.json";
 const HISTORY_KEYS = ["swt", "ssg", "shi"];
 
 export function historyPath(company) {
@@ -23,6 +24,7 @@ const memory = {
   snapshot: null,
   commission: null,
   approvals: null,
+  accounting: null,
   history: { swt: null, ssg: null, shi: null },
 };
 
@@ -42,6 +44,7 @@ export function resetMemoryStore() {
   memory.snapshot = null;
   memory.commission = null;
   memory.approvals = null;
+  memory.accounting = null;
   memory.history = { swt: null, ssg: null, shi: null };
 }
 
@@ -136,4 +139,19 @@ export async function writeCommission(snapshot) {
 
 export function memoryCommission() {
   return memory.commission;
+}
+
+export async function readAccountingEdits() {
+  if (storageMode() === "memory") return memory.accounting;
+  if (storageMode() !== "r2") unconfigured();
+  return readR2(ACCOUNTING_PATH);
+}
+
+export async function writeAccountingEdits(snapshot) {
+  if (storageMode() === "memory") {
+    memory.accounting = snapshot;
+    return;
+  }
+  if (storageMode() !== "r2") unconfigured();
+  await writeR2(ACCOUNTING_PATH, snapshot);
 }

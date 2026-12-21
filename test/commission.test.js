@@ -65,6 +65,26 @@ test("commission clamps at $0", () => {
   assert.equal(penaltyExceedsRate.commission, 0);
 });
 
+test("manager approval pays the rate on the commissionable amount under the floor", () => {
+  const approved = computeCommission(0.05, 900, 1000, { managerApproved: true });
+  assert.equal(approved.status, "manager_approved");
+  assert.equal(approved.commission.toFixed(2), "45.00");
+
+  const near = computeCommission(0.05, 950, 1000, { managerApproved: true });
+  assert.equal(near.commission.toFixed(2), "47.50");
+});
+
+test("a card payment over $10,000 deducts 2.9% after the tier", () => {
+  const card = computeCommission(0.15, 20000, 20000, { paidByCard: true });
+  assert.equal(card.creditCardFee, 580);
+  assert.equal(card.commission.toFixed(2), "2913.00");
+  assert.equal(card.status, "ok");
+
+  const small = computeCommission(0.15, 10000, 10000, { paidByCard: true });
+  assert.equal(small.creditCardFee, 0);
+  assert.equal(small.commission.toFixed(2), "1500.00");
+});
+
 test("invalid charged amount is flagged for review", () => {
   const row = computeCommission(NICK, null, 500);
   assert.equal(row.status, "needs_review");

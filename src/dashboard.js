@@ -1,3 +1,4 @@
+import { readAccountingForm, renderAccountingPage } from "./accounting-page.js";
 import { omitQueuedPending, renderApprovalSection, renderCommissionPage } from "./commission-page.js";
 import { change, comparePeriods, orientPeriods, periodChange, presets, topStates, typeRows } from "./compare.js";
 import { canonicalMonth } from "./months.js";
@@ -14,6 +15,19 @@ let charts = [];
 let requestId = 0;
 let rendering = false;
 let jobQuery = "";
+const accounting = {
+  tab: "jobs",
+  company: "all",
+  rep: "all",
+  status: "all",
+  q: "",
+  period: "",
+  jobId: "",
+  job: null,
+  list: null,
+  payroll: null,
+  error: "",
+};
 const painters = new Map();
 
 export const LIST_LIMITS = {
@@ -247,10 +261,12 @@ async function load() {
     return;
   }
   current = body;
+  if (body.accountingOnly) view.section = "accounting";
   if (body.company) view.company = body.company;
   if (body.year) view.year = body.year;
   resetPageLists();
   render(body);
+  if (view.section === "accounting") void refreshAccounting();
 }
 
 function bars(rows) {
@@ -670,19 +686,191 @@ function refreshCareer(data) {
   drawCareerChart(shown);
 }
 
+function seesAccounting(data) {
+  return data?.role === "admin" || data?.role === "accounting" || data?.accountingOnly === true;
+}
+
+function sectionButtons(data, onCommissions, onAccounting) {
+  if (!seesAccounting(data) && data.commission?.status !== "ready") return "";
+  const sales = `<button type="button" data-section="sales" class="${onCommissions || onAccounting ? "" : "active"}" aria-pressed="${!onCommissions && !onAccounting}">Sales</button>`;
+  const commissions = data.commission?.status === "ready"
+    ? `<button type="button" data-section="commissions" class="${onCommissions ? "active" : ""}" aria-pressed="${onCommissions}">Commissions</button>`
+    : "";
+  const books = seesAccounting(data)
+    ? `<button type="button" data-section="accounting" class="${onAccounting ? "active" : ""}" aria-pressed="${onAccounting}">Accounting</button>`
+    : "";
+  if (data.accountingOnly) return books;
+  return `${sales}${commissions}${books}`;
+}
+
+async function refreshAccounting() {
+  const id = ++requestId;
+  const params = new URLSearchParams();
+  if (accounting.tab === "payroll") {
+    params.set("tab", "payroll");
+    if (accounting.period) params.set("period", accounting.period);
+  } else if (accounting.jobId) {
+    params.set("job", accounting.jobId);
+  } else {
+    if (accounting.company !== "all") params.set("company", accounting.company);
+    if (accounting.rep !== "all") params.set("rep", accounting.rep);
+    if (accounting.status !== "all") params.set("status", accounting.status);
+    if (accounting.q) params.set("q", accounting.q);
+  }
+  const response = await fetch(`/api/data/accounting?${params}`, {
+    credentials: "same-origin",
+    headers: await clerkHeaders(),
+  });
+  if (id !== requestId || view.section !== "accounting") return;
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    accounting.error = body.error || "Accounting could not be loaded.";
+    if (current) render(current);
+    return;
+  }
+  accounting.error = "";
+  if (body.tab === "payroll") {
+    accounting.payroll = body.payroll;
+    accounting.period = body.payroll?.period?.start || accounting.period;
+  } else if (body.tab === "job") {
+    accounting.job = body.job;
+    accounting.jobId = body.job?.id || accounting.jobId;
+  } else {
+    accounting.list = body;
+    accounting.job = null;
+  }
+  if (current) render(current);
+}
+
+async function postAccounting(payload) {
+  const response = await fetch("/api/data/accounting", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json", ...(await clerkHeaders()) },
+    body: JSON.stringify(payload),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    accounting.error = body.error || "The edit could not be saved.";
+    if (current) render(current);
+    return;
+  }
+  accounting.error = "";
+  accounting.job = body.job;
+  accounting.jobId = body.job?.id || accounting.jobId;
+  if (current) render(current);
+}
+
+function blankLine() {
+  return { kind: "film", room: "", exposure: "", frame: "", pane: "", film: "", width: "", height: "", qty: "", sqft: "", price: "", listPrice: "", description: "" };
+}
+
+function handleAccountingClick(event) {
+  if (view.section !== "accounting" || !current || !seesAccounting(current)) return false;
+  const tab = event.target.closest("[data-accounting-tab]");
+  if (tab) {
+    accounting.tab = tab.dataset.accountingTab === "payroll" ? "payroll" : "jobs";
+    accounting.job = null;
+    accounting.jobId = "";
+    render(current);
+    void refreshAccounting();
+    return true;
+  }
+  const filter = event.target.closest("[data-accounting-filter]");
+  if (filter && event.type === "change") {
+    accounting[filter.dataset.accountingFilter] = filter.value;
+    void refreshAccounting();
+    return true;
+  }
+  const action = event.target.closest("[data-accounting-action]")?.dataset.accountingAction;
+  const open = event.target.closest("[data-accounting-job]");
+  if (open) {
+    accounting.jobId = open.dataset.accountingJob;
+    accounting.tab = "jobs";
+    render(current);
+    void refreshAccounting();
+    return true;
+  }
+  if (!action) return false;
+  if (action === "back") {
+    accounting.job = null;
+    accounting.jobId = "";
+    render(current);
+    void refreshAccounting();
+    return true;
+  }
+  if (action === "period") {
+    const shift = Number(event.target.closest("[data-accounting-action]").dataset.shift);
+    const next = shift < 0 ? accounting.payroll?.previous : accounting.payroll?.next;
+    if (next?.start) accounting.period = next.start;
+    void refreshAccounting();
+    return true;
+  }
+  if (action === "add-line" && accounting.job) {
+    const form = readAccountingForm(document.getElementById("dash"));
+    accounting.job = { ...accounting.job, header: { ...accounting.job.header, ...form.header }, amounts: { ...accounting.job.amounts, ...form.amounts }, lines: [...form.lines, blankLine()] };
+    render(current);
+    return true;
+  }
+  if (action === "save" && accounting.jobId) {
+    const form = readAccountingForm(document.getElementById("dash"));
+    void postAccounting({ job: accounting.jobId, ...form });
+    return true;
+  }
+  if (action === "revert" && accounting.jobId) {
+    void postAccounting({ job: accounting.jobId, revert: true });
+    return true;
+  }
+  if (action === "csv") {
+    void downloadPayroll();
+    return true;
+  }
+  return false;
+}
+
+async function downloadPayroll() {
+  const params = new URLSearchParams({ tab: "payroll", format: "csv" });
+  if (accounting.period) params.set("period", accounting.period);
+  const response = await fetch(`/api/data/accounting?${params}`, { credentials: "same-origin", headers: await clerkHeaders() });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body.csv) {
+    accounting.error = body.error || "The CSV could not be exported.";
+    if (current) render(current);
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([body.csv], { type: "text/csv" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = body.filename || "payroll.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 function render(data) {
   rendering = true;
   try {
   painters.clear();
   clearCharts();
   updateViewToggle(data.demoRep || "", Boolean(data.personalDemo));
-  const onCommissions = data.commission?.status === "ready" && view.section === "commissions";
-  document.getElementById("pageTitle").textContent = data.viewing
+  const allowedAccounting = seesAccounting(data);
+  const onAccounting = allowedAccounting && view.section === "accounting";
+  const onCommissions = !onAccounting && data.commission?.status === "ready" && view.section === "commissions";
+  document.getElementById("pageTitle").textContent = onAccounting
+    ? "Accounting"
+    : data.viewing
     ? `${data.viewing} · ${data.companyLabel}`
     : data.role === "admin"
       ? data.companyLabel || "Sales"
-      : `${data.viewer} · ${data.companyLabel || "Sales"}`;
-  document.getElementById("pageSub").textContent = onCommissions
+      : data.accountingOnly
+        ? "Accounting"
+        : `${data.viewer} · ${data.companyLabel || "Sales"}`;
+  document.getElementById("pageSub").textContent = onAccounting
+    ? accounting.tab === "payroll"
+      ? "One pay period at a time. Admin-approved commissions only."
+      : "Every rep's commission jobs. Edits stay here and are not written back to Zoho."
+    : onCommissions
     ? data.commission?.scope === "all"
       ? "Paid, scheduled, and unpaid commissions for every rep · SWT and SSG are listed separately"
       : "Paid, scheduled, and unpaid commissions · SWT and SSG are listed separately"
@@ -691,21 +879,26 @@ function render(data) {
         : data.empty
           ? "No sales file has been uploaded yet."
           : `Sheet ${data.year || "—"} · Month Sold · pre-fee totals`;
-  document.getElementById("back").hidden = !data.viewing;
+  document.getElementById("back").hidden = onAccounting || !data.viewing;
   const yearSelect = document.getElementById("yearSelect");
   yearSelect.innerHTML = (data.years || []).map((year) => `<option value="${esc(year)}">${esc(year)}</option>`).join("");
   if (data.year) yearSelect.value = data.year;
-  yearSelect.disabled = onCommissions || !(data.years || []).length;
-  document.getElementById("companySwitch").innerHTML = (data.companies || [])
+  yearSelect.disabled = onAccounting || onCommissions || !(data.years || []).length;
+  yearSelect.parentElement.hidden = onAccounting;
+  document.getElementById("companySwitch").innerHTML = onAccounting
+    ? ""
+    : (data.companies || [])
     .map(
       (company) =>
         `<button type="button" data-company="${esc(company.id)}" class="${company.id === data.company ? "active" : ""}" aria-pressed="${company.id === data.company}">${esc(company.label)}</button>`,
     )
     .join("");
   const sectionSwitch = document.getElementById("sectionSwitch");
-  sectionSwitch.innerHTML = data.commission?.status === "ready"
-    ? `<button type="button" data-section="sales" class="${onCommissions ? "" : "active"}" aria-pressed="${!onCommissions}">Sales</button><button type="button" data-section="commissions" class="${onCommissions ? "active" : ""}" aria-pressed="${onCommissions}">Commissions</button>`
-    : "";
+  sectionSwitch.innerHTML = sectionButtons(data, onCommissions, onAccounting);
+  if (onAccounting) {
+    document.getElementById("dash").innerHTML = renderAccountingPage(accounting);
+    return;
+  }
   if (onCommissions) {
     document.getElementById("dash").innerHTML = commissionPage(data);
     return;
@@ -1393,6 +1586,7 @@ document.body.addEventListener("click", (event) => {
     return;
   }
   if (handleListClick(event)) return;
+  if (handleAccountingClick(event)) return;
   const dashboardView = event.target.closest("[data-dashboard-view]");
   if (dashboardView && demoRep) {
     const next = dashboardView.dataset.dashboardView === "demo" ? "demo" : "admin";
@@ -1409,6 +1603,12 @@ document.body.addEventListener("click", (event) => {
   }
   const section = event.target.closest("[data-section]");
   if (section && current) {
+    if (section.dataset.section === "accounting" && seesAccounting(current)) {
+      view.section = "accounting";
+      render(current);
+      void refreshAccounting();
+      return;
+    }
     view.section = section.dataset.section === "commissions" ? "commissions" : "sales";
     render(current);
     return;
@@ -1448,6 +1648,7 @@ document.body.addEventListener("click", (event) => {
 });
 
 document.body.addEventListener("input", (event) => {
+  if (event.target?.dataset?.path) event.target.dataset.touched = "yes";
   if (rendering || event.target.id !== "jobSearch") return;
   jobQuery = event.target.value;
   resetListLimit("sales-jobs");
@@ -1455,6 +1656,8 @@ document.body.addEventListener("input", (event) => {
 });
 
 document.body.addEventListener("change", (event) => {
+  if (event.target?.dataset?.path) event.target.dataset.touched = "yes";
+  if (handleAccountingClick(event)) return;
   if ((event.target.id === "commissionMonth" || event.target.id === "commissionYear") && !rendering && current) {
     resetPageLists();
     if (event.target.id === "commissionMonth") view.commissionMonth = event.target.value;

@@ -275,6 +275,24 @@
       .approval-actions { flex-direction: column; }
       .approval-actions button { width: 100%; }
     }
+    .accounting-tabs { margin-bottom: 14px; }
+    .accounting-filters { margin-bottom: 14px; }
+    .sheet-toolbar, .sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+    .sheet-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 14px; margin: 14px 0; }
+    .sheet-head label, .sheet-total span, .sheet-check { font-size: .75rem; font-weight: 600; color: var(--muted); }
+    .sheet-head label { display: flex; flex-direction: column; gap: 4px; }
+    .sheet-input, .accounting-filters select {
+      border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font: inherit; font-size: .82rem; color: var(--ink); background: #fff; width: 100%;
+    }
+    .sheet-input.edited, .sheet-check.edited { border-color: var(--warn); background: #fff7ed; }
+    .sheet-lines .sheet-input { min-width: 72px; }
+    .sheet-totals { display: grid; grid-template-columns: minmax(260px, 460px); gap: 8px; margin-top: 14px; margin-left: auto; }
+    .sheet-total { display: grid; grid-template-columns: 1fr 140px; gap: 8px; align-items: center; }
+    .sheet-check { display: flex; gap: 8px; align-items: center; }
+    .sheet-flags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .payroll-total td { background: var(--navy); color: #fff; font-weight: 700; }
+    .payroll-sub td { background: #e8eef6; font-weight: 700; }
+    .payroll-jobs td { background: #f8fafc; }
   </style>
 </head>
 <body class="locked">

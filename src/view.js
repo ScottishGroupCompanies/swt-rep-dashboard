@@ -362,6 +362,18 @@ function comparisonFromQuery(query, jobs, roster) {
 
 export function buildDashboard(snapshot, session, query, commissionStore = null, options = {}) {
   const today = options.today;
+  if (session?.role === "accounting") {
+    return {
+      status: 200,
+      body: {
+        role: "accounting",
+        viewer: session.name,
+        accountingOnly: true,
+        companies: [],
+        commission: { status: "hidden" },
+      },
+    };
+  }
   if (jennyPersonalView(session)) snapshot = withJennySales(snapshot, commissionStore);
   if (query.compare && session.role !== "admin") {
     return { status: 403, body: { error: "Rep comparisons are admin only." } };

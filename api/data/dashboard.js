@@ -33,6 +33,18 @@ export async function handle(req) {
   const viewer = await resolveViewer(req);
   const rejected = rejectViewer(viewer);
   if (rejected) return rejected;
+  if (viewer.role === "accounting") {
+    return {
+      status: 200,
+      body: {
+        role: "accounting",
+        viewer: viewer.name,
+        accountingOnly: true,
+        companies: [],
+        commission: { status: "hidden" },
+      },
+    };
+  }
   const query = queryOf(req);
   const session = scopeSession(viewer, query);
 

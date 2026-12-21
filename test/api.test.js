@@ -242,7 +242,8 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
   assert.equal(stored.includes("Hidden Sample"), true);
   assert.equal(stored.includes("secret-payout-999"), false);
   assert.equal(stored.includes("NOT-A-FIELD"), false);
-  assert.equal(stored.includes("validator-off"), false);
+  assert.equal(JSON.stringify(memoryCommission()).includes("validator-off"), false);
+  assert.equal(memoryCommission().reps[0].rows.find((item) => item.job_no === "J-100").zoho, "Z-HIDE");
 
   const ben = await commission(
     post(
@@ -269,6 +270,8 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
   assert.equal(adaDash.body.commission.swt.rows.some((row) => row.client === "Pinetree Sample"), true);
   assert.equal(adaDash.body.commission.pending.rows.some((row) => row.client === "Hidden Sample"), true);
   assert.equal(adaDash.body.commission.totals.approved, 40);
+  assert.equal(JSON.stringify(adaDash.body).includes("validator-off"), false);
+  assert.equal(JSON.stringify(adaDash.body).includes("Z-HIDE"), false);
   assert.equal(JSON.stringify(adaDash.body).includes("Glass Sample Co"), false);
   assert.equal(JSON.stringify(adaDash.body).includes("Ada Example"), false);
   assert.equal(adaDash.body.kpis.sales, 90);

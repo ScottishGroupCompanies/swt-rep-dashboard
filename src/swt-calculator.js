@@ -1,0 +1,51 @@
+/**
+ * Read-only client for the SWT commission calculator.
+ * GET https://swt-commission-calculator.vercel.app/api/v1/jobs/:quote
+ * The key is SWT_COMMISSION_API_KEY. This module never writes to Zoho.
+ */
+import { getEnv } from "../api/lib/env.js";
+
+const DEFAULT_BASE = "https://swt-commission-calculator.vercel.app";
+
+export function calculatorConfig() {
+  const key = getEnv("SWT_COMMISSION_API_KEY").trim();
+  const base = (getEnv("SWT_COMMISSION_API_BASE").trim() || DEFAULT_BASE).replace(/\/$/, "");
+  return { key, base, configured: Boolean(key) };
+}
+
+export async function fetchCalculatorJob(quote, deps = {}) {
+  const quoteText = String(quote || "").trim();
+  if (!quoteText) return { status: "not_found", quote: "", job: null };
+  const config = deps.config || calculatorConfig();
+  if (!config.configured) return { status: "missing_key", quote: quoteText, job: null };
+  const fetchImpl = deps.fetch || fetch;
+  let response;
+  try {
+    response = await fetchImpl(`${config.base}/api/v1/jobs/${encodeURIComponent(quoteText)}`, {
+      headers: {
+        Authorization: `Bearer ${config.key}`,
+        Accept: "application/json",
+      },
+    });
+  } catch {
+    return { status: "error", quote: quoteText, job: null };
+  }
+  if (response.status === 401 || response.status === 403) return { status: "unauthorized", quote: quoteText, job: null };
+  if (response.status === 404) return { status: "not_found", quote: quoteText, job: null };
+  if (!response.ok) return { status: "error", quote: quoteText, job: null };
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    return { status: "error", quote: quoteText, job: null };
+  }
+  const jobs = Array.isArray(body?.jobs) ? body.jobs : [];
+  const job = jobs[0] || null;
+  if (!job) return { status: "not_found", quote: quoteText, job: null, fetchedAt: body?.fetchedAt || null };
+  return {
+    status: "ok",
+    quote: quoteText,
+    fetchedAt: body?.fetchedAt || null,
+    job: { ...job, fetchedAt: body?.fetchedAt || null },
+  };
+}

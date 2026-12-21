@@ -6,6 +6,8 @@ import logout from "../api/auth/logout.js";
 import session from "../api/auth/session.js";
 import clerkConfig from "../api/auth/clerk-config.js";
 import dashboard from "../api/data/dashboard.js";
+import accountingApi from "../api/data/accounting.js";
+import approvalApi from "../api/data/approval.js";
 import ingestData from "../api/ingest/data.js";
 import ingestCommission from "../api/ingest/commission.js";
 
@@ -16,6 +18,8 @@ const routes = {
   "/api/auth/session": session,
   "/api/auth/clerk-config": clerkConfig,
   "/api/data/dashboard": dashboard,
+  "/api/data/approval": approvalApi,
+  "/api/data/accounting": accountingApi,
   "/api/ingest/data": ingestData,
   "/api/ingest/commission": ingestCommission,
 };

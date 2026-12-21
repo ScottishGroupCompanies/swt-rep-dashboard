@@ -62,11 +62,25 @@ function withDemoRep(viewer, value) {
   return { ...viewer, demoRep };
 }
 
+export function accountingEmails() {
+  return getEnv("DASHBOARD_ACCOUNTING_EMAILS")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter((item) => item.includes("@") && !item.includes(" "));
+}
+
+function accountingDisplayName(email) {
+  const local = email.split("@")[0].replace(/[._-]+/g, " ").trim();
+  if (!local) return "Accounting";
+  return local.replace(/\b[a-z]/g, (letter) => letter.toUpperCase()).slice(0, 80);
+}
+
 function normalizeViewer(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const name = String(value.name ?? "").trim();
   if (!name || isExcludedRep(name)) return null;
   if (value.role === "admin") return withDemoRep({ name, role: "admin", rep: null }, value);
+  if (value.role === "accounting") return { name, role: "accounting", rep: null };
   if (value.role !== "rep") return null;
   const rep = String(value.rep ?? "").trim();
   if (!rep || isExcludedRep(rep)) return null;
@@ -74,9 +88,13 @@ function normalizeViewer(value) {
 }
 
 export function lookupClerkUser(email) {
-  const map = userMap();
-  if (!map) return null;
-  return map.get(String(email ?? "").trim().toLowerCase()) || null;
+  const key = String(email ?? "").trim().toLowerCase();
+  if (!key || !key.includes("@")) return null;
+  const listed = userMap()?.get(key) || null;
+  if (listed?.role === "rep") return listed;
+  if (listed) return listed;
+  if (!accountingEmails().includes(key)) return null;
+  return { name: accountingDisplayName(key), role: "accounting", rep: null };
 }
 
 export function verifiedPrimaryEmail(user) {

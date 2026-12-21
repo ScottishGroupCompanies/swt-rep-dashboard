@@ -8,7 +8,9 @@ Real job files, rep codes, and sign-in codes are not part of this repository. Th
 
 Sign-in is Clerk email only. The browser loads Clerk when `GET /api/auth/clerk-config` returns a publishable key. If that key is missing, the page says sign-in is not configured. There is no name list and no access code.
 
-`DASHBOARD_CLERK_USERS` is a JSON object keyed by email. Lookup is case-insensitive. Each value is `{ "name", "role", "rep" }`. `role` is `admin` or `rep`. A rep entry's `rep` is the Designer value from the sheet, matched across SWT, SSG, and SHI. An email that is not in the map can sign in to Clerk and then sees that the email is not set up. No dashboard data is returned.
+`DASHBOARD_CLERK_USERS` is a JSON object keyed by email. Lookup is case-insensitive. Each value is `{ "name", "role", "rep" }`. `role` is `admin`, `accounting`, or `rep`. A rep entry's `rep` is the Designer value from the sheet, matched across SWT, SSG, and SHI. An email that is not in the map can sign in to Clerk and then sees that the email is not set up. No dashboard data is returned.
+
+Admins see an Accounting section. An `accounting` role sees only that section. Reps never see it. `DASHBOARD_ACCOUNTING_EMAILS` is an optional comma-separated list of extra accounting emails. It does not upgrade a rep. Do not commit the addresses.
 
 An admin entry may include `demoRep`. That person gets an **Admin view** button and a second button for their own sales. The second button says **Demo view** only when `demoRep` is Jenny. For every other name it says **My sales**. Jenny's demo uses her demo commission sheet for sales and commissions. Everyone else's personal view uses that person's sales from the sales upload, and commissions only from the sheet stored under that same name. A person with no commission sheet sees an empty commission list, and their sales still show. Jenny's demo rows stay off company totals, the SGC view, leaderboards, comparisons, and the admin commission list. The choice is remembered in the browser. Anyone else sending `view=demo` is unchanged. Admins can still open one rep with `?rep=`.
 
@@ -150,6 +152,7 @@ Sales, commissions, and history each live in one object in the R2 bucket `swt-re
 | --- | --- |
 | `sgc/sales-snapshot.json` | Current SWT, SSG, and SHI snapshot |
 | `sgc/commission.json` | Commission rows |
+| `sgc/accounting-edits.json` | Accounting edits. Not written back to Zoho or the commission upload |
 | `sgc/sales-history-swt.json` | SWT years through 2024 |
 | `sgc/sales-history-ssg.json` | SSG years through 2024 |
 | `sgc/sales-history-shi.json` | SHI years through 2024 |
@@ -162,13 +165,16 @@ In the Pages project settings, set the build command to `npm run build` and the 
 | --- | --- |
 | `CLERK_SECRET_KEY` | Verifies Clerk session tokens |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Public Clerk key. `CLERK_PUBLISHABLE_KEY` is the fallback |
-| `DASHBOARD_CLERK_USERS` | Email allowlist. Optional `demoRep` on an admin entry |
+| `DASHBOARD_CLERK_USERS` | Email allowlist. `role` is `admin`, `accounting`, or `rep`. Optional `demoRep` on an admin entry |
 | `DASHBOARD_LOGINS` | Unused. Left from the old access-code login |
 | `SESSION_SECRET` | Unused. Sign-out still clears an old `sgc_session` cookie |
 | `DATA_INGEST_TOKEN` | Bearer token for the hourly sales upload |
 | `COMMISSION_INGEST_TOKEN` | Bearer token for the commission upload |
 | `DASHBOARD_EXCLUDE_REPS` | Optional extra non-person codes, comma-separated |
 | `DASHBOARD_SWT_REPS` | Optional comma-separated Designer names shown as SWT reps. Anyone else on SWT stays in the company total as Other/House and is omitted from SWT rep lists. SSG and SHI are unchanged. |
+| `DASHBOARD_ACCOUNTING_EMAILS` | Optional comma-separated emails that may open Accounting. A rep entry is never upgraded. |
+| `SWT_COMMISSION_API_KEY` | Read-only key for `https://swt-commission-calculator.vercel.app/api/v1/jobs`. SWT line items and list prices need it. The accounting sheet still opens from the commission upload without it. |
+| `SWT_COMMISSION_API_BASE` | Optional. Defaults to `https://swt-commission-calculator.vercel.app`. |
 
 Pages Functions read those names from `context.env`, then from `process.env`. `DATA_STORE=memory` is for local tests and `npm start` only. It is not a production setting.
 

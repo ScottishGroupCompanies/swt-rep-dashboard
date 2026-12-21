@@ -29,8 +29,8 @@ const HEADER_FIELDS = [
   ["validated", ["validated"]],
   ["notes", ["notes", "note"]],
   ["loc", ["loc", "location"]],
+  ["over_under", ["over/under", "over under", "over-under", "o/u"]],
   ["admin_approved", ["admin approved"]],
-  ["over_under", ["over/under", "over under", "over-under"]],
   ["charged", ["charged", "amount charged", "charged $", "charged amount"]],
   ["list_price", ["list", "list price", "list $", "list price $"]],
   ["percent", ["percent", "pct", "%", "comm %", "commission %", "comm percent", "rate", "comm rate"]],
@@ -209,6 +209,13 @@ function locateHeaders(headers) {
       index.zoho = position;
       return;
     }
+    if (
+      (key === "admin approved date" || key === "admin approved on" || key === "date admin approved") &&
+      index.admin_approved_on == null
+    ) {
+      index.admin_approved_on = position;
+      return;
+    }
     for (const [field, aliases] of HEADER_FIELDS) {
       if (aliases.includes(key) && index[field] == null) index[field] = position;
     }
@@ -371,6 +378,7 @@ function sheetRow(raw, located, company, year, tab) {
     validated: checked(cell(raw, index.validated)),
     notes: clip(cell(raw, index.notes), 1000),
     admin_approved: checked(cell(raw, index.admin_approved)),
+    admin_approved_on: dateSold(cell(raw, index.admin_approved_on)),
   };
 }
 
@@ -477,6 +485,7 @@ function normalizedRow(raw, company) {
     validated: checked(raw.validated),
     notes: clip(raw.notes, 1000),
     admin_approved: checked(raw.admin_approved ?? raw.adminApproved),
+    admin_approved_on: dateSold(raw.admin_approved_on ?? raw.adminApprovedOn),
   };
 }
 
@@ -820,10 +829,55 @@ function cleanStoredRow(row) {
     validated: Boolean(row.validated),
     notes: clip(row.notes, 1000),
     admin_approved: row.admin_approved !== false,
+    admin_approved_on: dateSold(row.admin_approved_on) || "",
+    admin_approved_at: dateSold(row.admin_approved_at) || "",
+    approval_source: approvalSource(row.approval_source),
   };
 }
 
-export function mergeCommissionSnapshots(existing, incoming) {
+function approvalSource(value) {
+  const source = clip(value, 20);
+  if (source === "column" || source === "first_seen" || source === "legacy") return source;
+  return "";
+}
+
+function sameStoredJob(left, right) {
+  if (!left || !right || left.company !== right.company) return false;
+  const job = normalizeName(left.job_no);
+  if (job && job === normalizeName(right.job_no)) return true;
+  if (job || normalizeName(right.job_no)) return false;
+  const zoho = normalizeName(left.zoho);
+  if (zoho && zoho === normalizeName(right.zoho)) return true;
+  return normalizeName(left.client) === normalizeName(right.client) && left.date_sold === right.date_sold && left.year === right.year;
+}
+
+/**
+ * Admin Approved has no date on the historical sheet. A date column wins.
+ * A row that changes from not approved to approved while we are ingesting
+ * records that day. Rows that arrive already approved, or were approved
+ * before this stamp existed, stay legacy so payroll can fall back to the
+ * paid date and then the sale date.
+ */
+export function stampApproval(prior, row, today) {
+  const column = dateSold(row.admin_approved_on) || "";
+  if (!row.admin_approved) {
+    return { ...row, admin_approved_on: column, admin_approved_at: "", approval_source: "" };
+  }
+  if (column) return { ...row, admin_approved_on: column, admin_approved_at: column, approval_source: "column" };
+  if (prior?.admin_approved && prior.approval_source === "column" && prior.admin_approved_at) {
+    return { ...row, admin_approved_at: prior.admin_approved_at, approval_source: "column" };
+  }
+  if (prior?.admin_approved && prior.approval_source === "first_seen" && prior.admin_approved_at) {
+    return { ...row, admin_approved_at: prior.admin_approved_at, approval_source: "first_seen" };
+  }
+  if (prior && prior.admin_approved === false) {
+    return { ...row, admin_approved_at: today, approval_source: "first_seen" };
+  }
+  return { ...row, admin_approved_at: "", approval_source: "legacy" };
+}
+
+export function mergeCommissionSnapshots(existing, incoming, options = {}) {
+  const today = dateSold(options.now) || new Date().toISOString().slice(0, 10);
   const byRep = new Map();
   for (const entry of existing?.reps || []) {
     const rep = clip(entry?.rep, 120);
@@ -835,14 +889,16 @@ export function mergeCommissionSnapshots(existing, incoming) {
     const rep = clip(entry?.rep, 120);
     const key = normalizeName(rep);
     if (!key) continue;
-    const rows = (entry.rows || []).map(cleanStoredRow).filter(Boolean);
+    const incomingRows = (entry.rows || []).map(cleanStoredRow).filter(Boolean);
     const replaced = new Set(
       Array.isArray(entry.companies) && entry.companies.length
         ? entry.companies.filter((company) => company === "SWT" || company === "SSG")
-        : rows.map((row) => row.company),
+        : incomingRows.map((row) => row.company),
     );
     const prior = byRep.get(key);
-    const kept = (prior?.rows || []).filter((row) => !replaced.has(row.company));
+    const priorRows = prior?.rows || [];
+    const rows = incomingRows.map((row) => stampApproval(priorRows.find((item) => sameStoredJob(item, row)), row, today));
+    const kept = priorRows.filter((row) => !replaced.has(row.company));
     const next = [...kept, ...rows];
     if (!next.length) byRep.delete(key);
     else byRep.set(key, { rep: prior?.rep || rep, rows: next });

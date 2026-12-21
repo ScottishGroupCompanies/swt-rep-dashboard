@@ -1,0 +1,306 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+import { handle as accountingApi } from "../api/data/accounting.js";
+import { lookupClerkUser, setClerkDepsForTests } from "../api/lib/clerk.js";
+import { resetMemoryStore, writeCommission } from "../api/lib/store.js";
+import {
+  accountingJobId,
+  applySubmission,
+  baselineBreakdown,
+  buildPayroll,
+  currentPeriod,
+  listJobs,
+  payableCommission,
+  payrollDate,
+  periodForDate,
+  periodLabel,
+  swtRate,
+} from "../src/accounting.js";
+import { mergeCommissionSnapshots, prepareCommissionSnapshot } from "../src/approved-commissions.js";
+import { renderAccountingPage } from "../src/accounting-page.js";
+
+process.env.DATA_STORE = "memory";
+
+function row(overrides = {}) {
+  return {
+    company: "SWT",
+    rep: "Dana Hojnacki",
+    year: "2026",
+    tab: "SWT 2026",
+    job_no: "WT-01000",
+    client: "Northwind Sample",
+    loc: "CO - Denver",
+    zoho: "WT-01000",
+    date_sold: "2026-12-01",
+    job_total: 100000,
+    total_comm: 7000,
+    first_commission: 7000,
+    first_paid_date: "2026-12-18",
+    first_paid: true,
+    second_commission: 0,
+    second_paid_date: null,
+    second_paid: false,
+    validated: true,
+    notes: "",
+    validator_note: "",
+    over_under: 0,
+    admin_approved: true,
+    admin_approved_on: "",
+    admin_approved_at: "",
+    approval_source: "legacy",
+    ...overrides,
+  };
+}
+
+function store(rows) {
+  return {
+    version: 1,
+    reps: [{ rep: rows[0]?.rep || "Dana Hojnacki", rows }],
+  };
+}
+
+test("SWT rates match the owner schedule", () => {
+  assert.equal(swtRate("Dana Hojnacki"), 0.07);
+  assert.equal(swtRate("Amy Haley"), 0.05);
+  assert.equal(swtRate("Blake Parish"), 0.15);
+  assert.equal(swtRate("Scott Gafney"), 0.15);
+  assert.equal(swtRate("John"), 0.15);
+  assert.equal(swtRate("Ada Example"), null);
+});
+
+test("pay periods are Monday through Sunday from 2026-09-21", () => {
+  const first = periodForDate("2026-09-21");
+  assert.equal(first.start, "2026-09-21");
+  assert.equal(first.end, "2026-10-04");
+  assert.equal(periodLabel(first), "09.21–10.04");
+  assert.equal(periodForDate("2026-10-04").start, "2026-09-21");
+  const second = periodForDate("2026-10-05");
+  assert.equal(second.start, "2026-10-05");
+  assert.equal(second.end, "2026-10-18");
+  const current = periodForDate("2026-12-21");
+  assert.equal(current.start, "2026-12-14");
+  assert.equal(current.end, "2026-12-27");
+  assert.equal(periodLabel(current), "12.14–12.27");
+  const next = periodForDate("2026-12-28");
+  assert.equal(next.start, "2026-12-28");
+  assert.equal(next.end, "2027-01-10");
+  assert.equal(periodLabel(next), "12.28–01.10");
+  assert.equal(currentPeriod(new Date("2026-12-21T18:00:00Z")).start, "2026-12-14");
+});
+
+test("payroll uses the admin approved date, then a paid date, then the sale date", () => {
+  assert.deepEqual(payrollDate(row({ approval_source: "column", admin_approved_at: "2026-12-20", first_paid_date: "2026-12-01" })), {
+    date: "2026-12-20",
+    source: "column",
+  });
+  assert.equal(payrollDate(row({ approval_source: "first_seen", admin_approved_at: "2026-12-15" })).source, "first_seen");
+  assert.equal(payrollDate(row()).source, "paid");
+  assert.equal(payrollDate(row({ first_paid_date: null, second_paid_date: null, date_sold: "2026-11-02" })).source, "sale");
+});
+
+test("ingest records the day a pending row becomes admin approved and leaves older approved rows undated", () => {
+  const pending = prepareCommissionSnapshot({
+    reps: [{
+      rep: "Dana Hojnacki",
+      sheets: [{
+        company: "swt",
+        tab: "SWT 2026",
+        headers: ["Client", "Zoho #", "Job #", "Date Sold", "Job Total", "Total Comm", "Admin Approved"],
+        rows: [["Northwind Sample", "WT-01000", "WT-01000", "12/1/2026", 1000, 70, "FALSE"]],
+      }],
+    }],
+  });
+  const approved = prepareCommissionSnapshot({
+    reps: [{
+      rep: "Dana Hojnacki",
+      sheets: [{
+        company: "swt",
+        tab: "SWT 2026",
+        headers: ["Client", "Zoho #", "Job #", "Date Sold", "Job Total", "Total Comm", "1st Pd Date", "Admin Approved", "Admin Approved Date"],
+        rows: [
+          ["Northwind Sample", "WT-01000", "WT-01000", "12/1/2026", 1000, 70, "12/18/2026", "TRUE", ""],
+          ["Already Sample", "WT-01001", "WT-01001", "11/1/2026", 500, 35, "11/15/2026", "TRUE", "11/20/2026"],
+        ],
+      }],
+    }],
+  });
+  const stamped = mergeCommissionSnapshots(pending.snapshot, approved.snapshot, { now: "2026-12-21T18:00:00Z" });
+  const became = stamped.reps[0].rows.find((item) => item.job_no === "WT-01000");
+  const dated = stamped.reps[0].rows.find((item) => item.job_no === "WT-01001");
+  assert.equal(became.approval_source, "first_seen");
+  assert.equal(became.admin_approved_at, "2026-12-21");
+  assert.equal(dated.approval_source, "column");
+  assert.equal(dated.admin_approved_at, "2026-11-20");
+
+  const again = mergeCommissionSnapshots(stamped, approved.snapshot, { now: "2026-12-28T18:00:00Z" });
+  assert.equal(again.reps[0].rows.find((item) => item.job_no === "WT-01000").admin_approved_at, "2026-12-21");
+
+  const arrived = mergeCommissionSnapshots(null, approved.snapshot, { now: "2026-12-21T18:00:00Z" });
+  assert.equal(arrived.reps[0].rows.find((item) => item.job_no === "WT-01000").approval_source, "legacy");
+});
+
+test("an edit recalculates SWT commission, marks the field, and revert drops it", () => {
+  const source = store([row()]);
+  const baseline = baselineBreakdown(source.reps[0].rows[0], { status: "missing_key", job: null });
+  assert.equal(baseline.amounts.rate, 0.07);
+  assert.equal(baseline.amounts.commission, 70);
+  assert.ok(baseline.flags.includes("Needs review"));
+  const edited = applySubmission(baseline, {
+    touched: ["amounts.charged", "amounts.list", "amounts.paidByCard"],
+    amounts: { charged: 20000, list: 20000, paidByCard: true, rate: 0.15 },
+  });
+  assert.equal(edited.amounts.commission, 2913);
+  assert.ok(edited.editedFields.includes("amounts.charged"));
+  assert.ok(edited.flags.includes("Card fee"));
+  assert.equal(payableCommission(source.reps[0].rows[0], edited), 2913);
+  assert.equal(payableCommission(source.reps[0].rows[0], baseline), 70);
+});
+
+test("SSG keeps the sheet sale, rate, and commission", () => {
+  const ssg = row({
+    company: "SSG",
+    rep: "Ada Example",
+    job_no: "SG-10",
+    zoho: "SG-10",
+    job_total: 20000,
+    total_comm: 5000,
+    approval_source: "legacy",
+  });
+  const sheet = baselineBreakdown(ssg, null);
+  assert.equal(sheet.amounts.charged, 200);
+  assert.equal(sheet.amounts.commission, 50);
+  assert.equal(sheet.calculator.status, "ssg");
+  assert.match(sheet.rules, /commission sheet/);
+});
+
+test("payroll counts only admin-approved jobs in the period, with company subtotals", () => {
+  const rows = [
+    row(),
+    row({
+      rep: "Jenny",
+      job_no: "WT-01002",
+      zoho: "WT-01002",
+      client: "Demo Shop",
+      total_comm: 1000,
+      first_paid_date: "2026-12-16",
+    }),
+    row({
+      company: "SSG",
+      rep: "Ada Example",
+      job_no: "SG-1",
+      zoho: "SG-1",
+      client: "Harbor Sample",
+      total_comm: 2500,
+      first_paid_date: "2026-12-20",
+    }),
+    row({ job_no: "WT-01999", zoho: "WT-01999", admin_approved: false, total_comm: 999900, first_paid_date: "2026-12-20" }),
+    row({ job_no: "WT-01800", zoho: "WT-01800", first_paid_date: "2026-11-01", total_comm: 100 }),
+  ];
+  const payroll = buildPayroll({ reps: [
+    { rep: "Dana Hojnacki", rows: rows.filter((item) => item.rep === "Dana Hojnacki" && item.company === "SWT") },
+    { rep: "Jenny", rows: rows.filter((item) => item.rep === "Jenny") },
+    { rep: "Ada Example", rows: rows.filter((item) => item.rep === "Ada Example") },
+  ] }, { jobs: {} }, periodForDate("2026-12-21"));
+  assert.equal(payroll.label, "12.14–12.27");
+  assert.equal(payroll.total.jobs, 3);
+  assert.equal(payroll.total.commission, 105);
+  assert.equal(payroll.rows.find((item) => item.rep === "Jenny").demo, true);
+  assert.equal(payroll.companies.find((item) => item.company === "SWT").commission, 80);
+  assert.equal(payroll.companies.find((item) => item.company === "SSG").commission, 25);
+  assert.match(payroll.dateSourceNote, /1ST PD DATE or Comm Paid/);
+  const listed = listJobs(store(rows), { q: "WT-01000", status: "approved" });
+  assert.equal(listed.count, 1);
+  assert.equal(listed.jobs[0].id, accountingJobId(rows[0]));
+});
+
+test("the breakdown page labels the paper sheet and a demo rep", () => {
+  const html = renderAccountingPage({
+    tab: "jobs",
+    company: "all",
+    rep: "all",
+    status: "all",
+    q: "",
+    job: baselineBreakdown(row({ rep: "Jenny", client: "Demo Shop", job_no: "WT-00001", zoho: "WT-00001" }), { status: "missing_key" }),
+  });
+  assert.match(html, /Demo rep/);
+  assert.match(html, /Film Total/);
+  assert.match(html, /Charged to Client/);
+  assert.match(html, /Total Commission/);
+  assert.match(html, /Revert to Zoho/);
+  assert.equal(html.includes("@"), false);
+});
+
+test("accounting API is closed to reps and open to accounting", async () => {
+  const saved = {
+    users: process.env.DASHBOARD_CLERK_USERS,
+    secret: process.env.CLERK_SECRET_KEY,
+    emails: process.env.DASHBOARD_ACCOUNTING_EMAILS,
+  };
+  process.env.CLERK_SECRET_KEY = "test-clerk-secret";
+  process.env.DASHBOARD_CLERK_USERS = JSON.stringify({
+    "ada@example.com": { name: "Ada", role: "rep", rep: "Ada Example" },
+    "admin@example.com": { name: "Admin", role: "admin" },
+    "books@example.com": { name: "Books", role: "accounting" },
+  });
+  process.env.DASHBOARD_ACCOUNTING_EMAILS = "ada@example.com,extra@example.com";
+  assert.equal(lookupClerkUser("ada@example.com").role, "rep");
+  assert.equal(lookupClerkUser("books@example.com").role, "accounting");
+  assert.equal(lookupClerkUser("extra@example.com").role, "accounting");
+  assert.equal(lookupClerkUser("extra@example.com").name.includes("@"), false);
+  setClerkDepsForTests({
+    async verifyToken(token) {
+      return { sub: token };
+    },
+    async getUser(id) {
+      const email = id === "admin" ? "admin@example.com" : id === "books" ? "books@example.com" : "ada@example.com";
+      return {
+        primaryEmailAddressId: "idn_1",
+        emailAddresses: [{ id: "idn_1", emailAddress: email, verification: { status: "verified" } }],
+      };
+    },
+  });
+  resetMemoryStore();
+  await writeCommission(store([row({ rep: "Jenny", client: "Demo Shop" })]));
+  const rep = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer ada" }, query: {} });
+  assert.equal(rep.status, 403);
+  const books = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer books" }, query: {} });
+  assert.equal(books.status, 200);
+  assert.equal(books.body.jobs[0].demo, true);
+  assert.equal(JSON.stringify(books.body).includes("example.com"), false);
+  const savedEdit = await accountingApi({
+    method: "POST",
+    url: "/api/data/accounting",
+    headers: { authorization: "Bearer admin" },
+    body: { job: books.body.jobs[0].id, touched: ["header.warranty"], header: { warranty: "10 year" } },
+  });
+  assert.equal(savedEdit.status, 200);
+  assert.equal(savedEdit.body.job.header.warranty, "10 year");
+  assert.ok(savedEdit.body.job.editedFields.includes("header.warranty"));
+  const reverted = await accountingApi({
+    method: "POST",
+    url: "/api/data/accounting",
+    headers: { authorization: "Bearer admin" },
+    body: { job: books.body.jobs[0].id, revert: true },
+  });
+  assert.equal(reverted.body.job.header.warranty, "");
+  assert.deepEqual(reverted.body.job.editedFields, []);
+  setClerkDepsForTests(null);
+  resetMemoryStore();
+  for (const [key, value] of Object.entries({
+    DASHBOARD_CLERK_USERS: saved.users,
+    CLERK_SECRET_KEY: saved.secret,
+    DASHBOARD_ACCOUNTING_EMAILS: saved.emails,
+  })) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+beforeEach(() => {
+  resetMemoryStore();
+});
+
+afterEach(() => {
+  setClerkDepsForTests(null);
+  resetMemoryStore();
+});
