@@ -88,14 +88,17 @@ test("pay periods are Monday through Sunday from 2026-09-21", () => {
   assert.equal(currentPeriod(new Date("2026-12-21T18:00:00Z")).start, "2026-12-14");
 });
 
-test("payroll uses the admin approved date, then a paid date, then the sale date", () => {
-  assert.deepEqual(payrollDate(row({ approval_source: "column", admin_approved_at: "2026-12-20", first_paid_date: "2026-12-01" })), {
-    date: "2026-12-20",
-    source: "column",
-  });
-  assert.equal(payrollDate(row({ approval_source: "first_seen", admin_approved_at: "2026-12-15" })).source, "first_seen");
+test("payroll uses the sheet pay period, then a paid date, then a computed sale date", () => {
+  const labeled = payrollDate(row({ pay_period: "12.14-12.27", year: "2026", first_paid_date: "2026-12-01" }));
+  assert.equal(labeled.date, "2026-12-14");
+  assert.equal(labeled.source, "pay_period");
+  assert.equal(labeled.onSheet, true);
   assert.equal(payrollDate(row()).source, "paid");
-  assert.equal(payrollDate(row({ first_paid_date: null, second_paid_date: null, date_sold: "2026-11-02" })).source, "sale");
+  assert.equal(payrollDate(row()).onSheet, true);
+  const computed = payrollDate(row({ first_paid_date: null, second_paid_date: null, date_sold: "2026-11-02" }));
+  assert.equal(computed.source, "computed");
+  assert.equal(computed.onSheet, false);
+  assert.equal(computed.date, "2026-11-02");
 });
 
 test("ingest records the day a pending row becomes admin approved and leaves older approved rows undated", () => {

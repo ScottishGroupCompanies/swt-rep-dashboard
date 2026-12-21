@@ -187,13 +187,14 @@ function commissionTable(rows, listId) {
   const limit = LIST_LIMITS.rows;
   const visible = readListVisible(listId, rows.length, limit);
   return `<div class="list-block" data-list-root="${esc(listId)}"><div class="scroll"><table class="jobs"><thead><tr>
-    <th>Year</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th>
+    <th>Year</th><th>Pay period</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th>
     <th>1st commission</th><th>2nd commission</th><th>Validated</th><th>Notes</th>
   </tr></thead><tbody>${rows
     .slice(0, visible)
     .map(
       (row) => `<tr>
         <td>${esc(row.year || "—")}</td>
+        <td>${esc(row.payPeriod || "—")}${row.payPeriodOnSheet === false ? `<div class="caption">period not set on sheet</div>` : ""}</td>
         <td>${esc(row.jobNo || "—")}</td>
         <td>${esc(row.client || "—")}</td>
         <td>${esc(row.date || "—")}</td>
@@ -334,7 +335,7 @@ function pendingCard(commission) {
 function monthJobRows(summary, showRep) {
   if (!summary.jobs.length) return `<p class="notice">No admin-approved jobs in ${esc(summary.label)}.</p>`;
   return `<div class="scroll"><table class="jobs"><thead><tr>
-    ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Total comm</th>
+    ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Pay period</th><th>Total comm</th>
   </tr></thead><tbody>${summary.jobs
     .map(
       (row) => `<tr>
@@ -343,6 +344,7 @@ function monthJobRows(summary, showRep) {
         <td>${esc(row.jobNo || "—")}</td>
         <td>${esc(row.client || "—")}</td>
         <td>${esc(row.date || "—")}</td>
+        <td>${esc(row.payPeriod || "—")}${row.payPeriodOnSheet === false ? `<div class="caption">period not set on sheet</div>` : ""}</td>
         <td class="money">${money.format(row.totalComm || 0)}</td>
       </tr>`,
     )

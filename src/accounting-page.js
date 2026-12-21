@@ -67,6 +67,7 @@ function breakdown(job) {
         <button type="button" data-accounting-action="revert">Revert to Zoho</button>
       </div>
     </div>
+    ${workflowCard(job)}
     <p class="caption">${esc(job.company)} · ${esc(job.statusLabel)}${job.demo ? " · Demo rep" : ""} · ${esc(job.calculator?.message || "")}</p>
     ${job.demo ? `<p class="notice">Demo rep. These rows are Jenny's demo sheet, not a live rep.</p>` : ""}
     ${flags ? `<p class="sheet-flags">${flags}</p>` : ""}
@@ -103,9 +104,53 @@ function breakdown(job) {
       <label class="sheet-check${edited(fields, "amounts.managerApproved")}"><input data-path="amounts.managerApproved" type="checkbox" ${amounts.managerApproved ? "checked" : ""} /> Manager approved in writing</label>
       <label class="sheet-check${edited(fields, "amounts.paidByCard")}"><input data-path="amounts.paidByCard" type="checkbox" ${amounts.paidByCard ? "checked" : ""} /> Paid by card</label>
     </div>
-    <p class="caption">Sheet sale ${money.format(job.sheetSale || 0)} · Sheet commission ${money.format(job.sheetCommission || 0)}${job.validatorNote ? ` · Validator: ${esc(job.validatorNote)}` : ""}</p>
+    <p class="caption">Sheet sale ${money.format(job.sheetSale || 0)} · Sheet commission ${money.format(job.sheetCommission || 0)}</p>
     <p class="caption">${esc(job.rules || "")}</p>
   </article>`;
+}
+
+function when(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return String(iso);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+}
+
+function workflowCard(job) {
+  const flow = job.workflow || {};
+  const flags = (job.flags || []).map((flag) => `<span class="pill warn">${esc(flag)}</span>`).join(" ");
+  const mike = flow.mikeEmail === "not_sent"
+    ? `<button type="button" data-accounting-action="mike" disabled aria-disabled="true">Send Mike email</button> <span class="caption">Not sent. Email is a later stage.</span>`
+    : `<span class="caption">No Mike email for this job.</span>`;
+  const sent = flow.sentToRepAt
+    ? `Sent ${esc(when(flow.sentToRepAt))}`
+    : `<button type="button" data-accounting-action="sent">Mark sent to rep</button>`;
+  let rep = "Waiting on the rep";
+  if (flow.rep?.decision === "agree") rep = `Agreed ${when(flow.rep.at)}`;
+  if (flow.rep?.decision === "dispute") rep = `Disputed ${when(flow.rep.at)}${flow.rep.note ? ` — ${flow.rep.note}` : ""}`;
+  const agree = flow.rep?.decision === "agree" ? `<p class="notice agree-notice">Rep agreed ${esc(when(flow.rep.at))}.</p>` : "";
+  return `${agree}<section class="card"><h2>Workflow</h2><ul class="workflow-list">
+    <li><strong>Validator</strong> ${esc(flow.validator || "Not validated")} ${flags}</li>
+    <li><strong>Mike email</strong> ${mike}</li>
+    <li><strong>Accounting approved and sent to rep</strong> ${sent}</li>
+    <li><strong>Rep</strong> ${esc(rep)}</li>
+    <li><strong>Admin approved</strong> ${flow.adminApproved ? "Yes" : "No"}</li>
+  </ul>${flow.zeroCommission ? `<p class="caption">This commission is $0. Email for a $0 or nonsensical commission is a later stage, not for each agree.</p>` : ""}</section>`;
+}
+
+function agreeNotice(jobs) {
+  const agreed = (jobs || []).filter((job) => job.workflow?.rep?.decision === "agree");
+  if (!agreed.length) return "";
+  const line = agreed.slice(0, 6).map((job) => `${job.demo ? "Demo · " : ""}${job.customer || job.jobNo} agreed ${when(job.workflow.rep.at)}`).join(" · ");
+  return `<p class="notice agree-notice">Rep agreed. ${esc(line)}</p>`;
 }
 
 function jobTable(list) {
@@ -118,7 +163,7 @@ function jobTable(list) {
     <td>${esc(job.company)}</td>
     <td>${esc(job.customer || "—")}</td>
     <td>${esc(job.zoho || job.jobNo || "—")}</td>
-    <td>${esc(job.statusLabel)}</td>
+    <td>${esc(job.statusLabel)}${job.workflow?.rep?.decision === "agree" ? ` <span class="pill ok">Rep agreed</span>` : ""}${job.workflow?.rep?.decision === "dispute" ? ` <span class="pill danger">Rep disputed</span>` : ""}</td>
     <td>${esc(job.dateSold || "—")}</td>
     <td class="money">${money.format(job.commission || 0)}</td>
     <td><button type="button" data-accounting-job="${esc(job.id)}">Open</button></td>
@@ -184,7 +229,7 @@ function payroll(state) {
 export function renderAccountingPage(state) {
   const tab = state.tab === "payroll" ? "payroll" : "jobs";
   const error = state.error ? `<p class="notice">${esc(state.error)}</p>` : "";
-  const body = tab === "payroll" ? payroll(state) : state.job ? breakdown(state.job) : `<section class="card"><h2>Commission jobs</h2><p class="caption">${state.list ? `${state.list.count || 0} jobs` : "Loading jobs."} SWT and SSG. SHI is later. Edits stay on this accounting view.</p>${jobTable(state.list)}</section>`;
+  const body = tab === "payroll" ? payroll(state) : state.job ? breakdown(state.job) : `<section class="card"><h2>Commission jobs</h2><p class="caption">${state.list ? `${state.list.count || 0} jobs` : "Loading jobs."} SWT and SSG. SHI is later. Edits stay on this accounting view.</p>${agreeNotice(state.list?.jobs)}${jobTable(state.list)}</section>`;
   return `<div class="accounting">
     <div class="switch accounting-tabs">
       <button type="button" data-accounting-tab="jobs" class="${tab === "jobs" ? "active" : ""}" aria-pressed="${tab === "jobs"}">Commission breakdowns</button>

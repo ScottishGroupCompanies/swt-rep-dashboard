@@ -84,7 +84,7 @@ export async function handle(req) {
     if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
     return { status: 502, body: { error: "The response could not be saved." } };
   }
-  await notifyApprovalDecision(prepared.record);
+  if (prepared.record.decision === "dispute") await notifyApprovalDecision(prepared.record);
   return {
     status: 200,
     body: { ok: true, decision: prepared.record.decision, quote: prepared.record.quote, at: prepared.record.at },

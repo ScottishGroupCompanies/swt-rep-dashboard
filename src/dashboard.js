@@ -821,6 +821,11 @@ function handleAccountingClick(event) {
     void postAccounting({ job: accounting.jobId, revert: true });
     return true;
   }
+  if (action === "sent" && accounting.jobId) {
+    void postAccounting({ job: accounting.jobId, action: "sent-to-rep" });
+    return true;
+  }
+  if (action === "mike") return true;
   if (action === "csv") {
     void downloadPayroll();
     return true;

@@ -11,11 +11,13 @@ import {
   overlayEdit,
   payrollCsv,
   periodForDate,
+  repDecision,
+  workflowFor,
 } from "../../src/accounting.js";
 import { fetchCalculatorJob } from "../../src/swt-calculator.js";
 import { queryOf, readJson, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
-import { readAccountingEdits, readCommission, storageMode, writeAccountingEdits } from "../lib/store.js";
+import { readAccountingEdits, readApprovals, readCommission, storageMode, writeAccountingEdits } from "../lib/store.js";
 
 async function loadStore() {
   if (storageMode() === "unconfigured") {
@@ -23,8 +25,8 @@ async function loadStore() {
     error.code = "UNCONFIGURED";
     throw error;
   }
-  const [commission, edits] = await Promise.all([readCommission(), readAccountingEdits()]);
-  return { commission, edits: edits?.jobs ? edits : emptyEdits() };
+  const [commission, edits, approvals] = await Promise.all([readCommission(), readAccountingEdits(), readApprovals()]);
+  return { commission, edits: edits?.jobs ? edits : emptyEdits(), approvals };
 }
 
 async function calculatorFor(row) {
@@ -34,9 +36,17 @@ async function calculatorFor(row) {
   return fetchCalculatorJob(quote);
 }
 
-function presentJob(row, calculator, edits) {
+function presentJob(row, calculator, edits, approvals) {
   const baseline = baselineBreakdown(row, calculator);
-  return overlayEdit(baseline, edits.jobs?.[baseline.id]);
+  const job = overlayEdit(baseline, edits.jobs?.[baseline.id]);
+  return {
+    ...job,
+    workflow: workflowFor(row, {
+      response: repDecision(row, approvals),
+      flags: job.flags,
+      edit: edits.jobs?.[job.id],
+    }),
+  };
 }
 
 export async function handle(req) {
@@ -69,7 +79,10 @@ async function save(req, viewer, loaded) {
   if (!row) return { status: 404, body: { error: "Unknown commission job." } };
   const calculator = await calculatorFor(row);
   const edits = { ...loaded.edits, jobs: { ...(loaded.edits.jobs || {}) } };
-  if (body.revert === true) {
+  if (body.action === "sent-to-rep") {
+    const prior = edits.jobs[id] || {};
+    edits.jobs[id] = { ...prior, sentToRepAt: prior.sentToRepAt || new Date().toISOString(), updated_by: viewer.name };
+  } else if (body.revert === true) {
     delete edits.jobs[id];
   } else {
     const baseline = baselineBreakdown(row, calculator);
@@ -81,6 +94,7 @@ async function save(req, viewer, loaded) {
         lines: draft.lines,
         amounts: draft.amounts,
         editedFields: draft.editedFields,
+        sentToRepAt: edits.jobs[id]?.sentToRepAt || "",
         updated_at: new Date().toISOString(),
         updated_by: viewer.name,
       };
@@ -94,7 +108,7 @@ async function save(req, viewer, loaded) {
     if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
     return { status: 502, body: { error: "Accounting edits could not be saved." } };
   }
-  return { status: 200, body: { ok: true, job: presentJob(row, calculator, edits) } };
+  return { status: 200, body: { ok: true, job: presentJob(row, calculator, edits, loaded.approvals) } };
 }
 
 async function read(req, loaded) {
@@ -115,7 +129,7 @@ async function read(req, loaded) {
     const row = findRow(loaded.commission, query.job);
     if (!row) return { status: 404, body: { error: "Unknown commission job." } };
     const calculator = await calculatorFor(row);
-    return { status: 200, body: { tab: "job", job: presentJob(row, calculator, loaded.edits) } };
+    return { status: 200, body: { tab: "job", job: presentJob(row, calculator, loaded.edits, loaded.approvals) } };
   }
   const filters = {
     company: String(query.company || "all").toUpperCase() === "ALL" ? "all" : String(query.company || "all").toUpperCase(),
@@ -126,7 +140,7 @@ async function read(req, loaded) {
   if (filters.company !== "all" && filters.company !== "SWT" && filters.company !== "SSG") {
     return { status: 400, body: { error: "Company must be SWT or SSG." } };
   }
-  return { status: 200, body: { tab: "jobs", ...listJobs(loaded.commission, filters), filters } };
+  return { status: 200, body: { tab: "jobs", ...listJobs(loaded.commission, filters, loaded.approvals), filters } };
 }
 
 export default vercel(handle);

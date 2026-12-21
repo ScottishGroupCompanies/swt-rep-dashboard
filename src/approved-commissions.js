@@ -6,6 +6,7 @@
  * Unapproved demo rows are the Approve queue and stay out of totals and payouts.
  * Amounts are integer cents.
  */
+import { payrollDate, periodForDate, periodLabel } from "./accounting.js";
 import { canonicalDate } from "./months.js";
 import { asOfDay, denverToday, groupPayouts, paidDate, payoutState, totalsFromPublic } from "./payouts.js";
 import { firstName } from "./reps.js";
@@ -34,6 +35,7 @@ const HEADER_FIELDS = [
   ["charged", ["charged", "amount charged", "charged $", "charged amount"]],
   ["list_price", ["list", "list price", "list $", "list price $"]],
   ["percent", ["percent", "pct", "%", "comm %", "commission %", "comm percent", "rate", "comm rate"]],
+  ["pay_period", ["pay period", "payroll period", "comm period", "commission period"]],
 ];
 
 const TRUE_VALUES = new Set(["true", "yes", "y", "x", "1", "checked", "on", "✓", "✔", "☑"]);
@@ -360,6 +362,7 @@ function sheetRow(raw, located, company, year, tab) {
     tab,
     job_no: clip(cell(raw, index.job_no), 80),
     zoho: clip(cell(raw, index.zoho), 80),
+    pay_period: clip(cell(raw, index.pay_period), 40),
     client: clip(cell(raw, index.client), 200),
     loc: clip(cell(raw, index.loc), 80),
     date_sold: dateSold(cell(raw, index.date_sold)),
@@ -467,6 +470,7 @@ function normalizedRow(raw, company) {
     tab,
     job_no: clip(raw.job_no ?? raw.jobNo, 80),
     zoho: clip(raw.zoho ?? raw.zoho_no ?? raw.zohoNo, 80),
+    pay_period: clip(raw.pay_period ?? raw.payPeriod, 40),
     client: clip(raw.client, 200),
     loc: clip(raw.loc ?? raw.location, 80),
     date_sold: dateSold(raw.date_sold ?? raw.dateSold),
@@ -600,6 +604,15 @@ function sumCents(rows, field) {
   return rows.reduce((total, row) => total + (Number(row[field]) || 0), 0);
 }
 
+function publicPayPeriod(row) {
+  const pay = payrollDate(row);
+  const period = pay.date ? periodForDate(pay.date) : null;
+  return {
+    payPeriod: period ? periodLabel(period) : "",
+    payPeriodOnSheet: Boolean(period) && pay.onSheet !== false && pay.source !== "computed",
+  };
+}
+
 function toPublic(row, today, includeRep) {
   const first = payoutState(row.first_paid_date, row.first_paid, today);
   const second = payoutState(row.second_paid_date, row.second_paid, today);
@@ -622,6 +635,7 @@ function toPublic(row, today, includeRep) {
     secondPaid: second.status === "paid",
     validated: Boolean(row.validated),
     notes: hideKatie(row.notes || ""),
+    ...publicPayPeriod(row),
   };
   if (includeRep) publicRow.name = repLabel(row.rep, row.company) || "";
   return publicRow;
@@ -811,6 +825,7 @@ function cleanStoredRow(row) {
     tab: clip(row.tab, 40),
     job_no: clip(row.job_no, 80),
     zoho: clip(row.zoho, 80),
+    pay_period: clip(row.pay_period, 40),
     client: clip(row.client, 200),
     loc: clip(row.loc, 80),
     date_sold: clip(row.date_sold, 40),

@@ -92,8 +92,8 @@ export function attachApprovalResponses(items, store) {
 }
 
 /**
- * Later stage: email accounting when a rep agrees or disputes.
- * This is a no-op until that mailer is added. Call this after the response is saved.
+ * Later stage: email accounting for a dispute, or for a $0 / nonsensical commission.
+ * An agree does not email accounting. This stays a no-op until that mailer is added.
  */
 export async function notifyApprovalDecision(_record) {
   return { sent: false };

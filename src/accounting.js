@@ -3,6 +3,7 @@
  * Edits stay in this module's override object. Nothing here writes to Zoho.
  */
 import { createHash } from "node:crypto";
+import { attachApprovalResponses } from "./approval.js";
 import { isJennyName } from "./approved-commissions.js";
 import { computeCommission } from "./commission.js";
 import { denverToday } from "./payouts.js";
@@ -95,13 +96,48 @@ export function commissionRows(store) {
   return rows;
 }
 
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+/** A Pay Period cell: 12.14–12.27, 12/14-12/27, or a single date. */
+export function periodFromPayCell(value, yearHint) {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  const range = text.replace(/[–—]/g, "-").match(/(\d{1,2})[./](\d{1,2})\s*-\s*(\d{1,2})[./](\d{1,2})/);
+  if (range && Number(range[1]) <= 12 && Number(range[3]) <= 12) {
+    const label = `${pad2(range[1])}.${pad2(range[2])}–${pad2(range[3])}.${pad2(range[4])}`;
+    const year = Number(String(yearHint || "").slice(0, 4)) || 2026;
+    for (let index = -40; index <= 80; index += 1) {
+      const start = new Date(Date.UTC(2026, 8, 21) + index * PERIOD_DAYS * 86400000);
+      const period = periodForDate(start.toISOString().slice(0, 10));
+      if (!period || periodLabel(period) !== label) continue;
+      if (period.start.startsWith(String(year)) || period.end.startsWith(String(year))) return period;
+    }
+  }
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return periodForDate(text.slice(0, 10));
+  const slash = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (slash) {
+    const year = slash[3].length === 2 ? `20${slash[3]}` : slash[3];
+    return periodForDate(`${year}-${pad2(slash[1])}-${pad2(slash[2])}`);
+  }
+  return null;
+}
+
+/**
+ * Payroll date for an admin-approved row.
+ * Pay Period column first, then 1st Pd Date / the first Comm Paid date,
+ * then 2nd Pd Date. Anything else is computed from the sale date and marked
+ * period not set on sheet.
+ */
 export function payrollDate(row) {
-  if (row?.approval_source === "column" && row.admin_approved_at) return { date: row.admin_approved_at, source: "column" };
-  if (row?.approval_source === "first_seen" && row.admin_approved_at) return { date: row.admin_approved_at, source: "first_seen" };
-  if (row?.first_paid_date) return { date: row.first_paid_date, source: "paid" };
-  if (row?.second_paid_date) return { date: row.second_paid_date, source: "paid" };
-  if (row?.date_sold) return { date: row.date_sold, source: "sale" };
-  return { date: "", source: "missing" };
+  const year = row?.year || row?.date_sold || "";
+  const explicit = periodFromPayCell(row?.pay_period, year);
+  if (explicit) return { date: explicit.start, source: "pay_period", onSheet: true };
+  if (row?.first_paid_date) return { date: row.first_paid_date, source: "paid", onSheet: true };
+  if (row?.second_paid_date) return { date: row.second_paid_date, source: "paid", onSheet: true };
+  if (row?.date_sold) return { date: row.date_sold, source: "computed", onSheet: false };
+  return { date: "", source: "missing", onSheet: false };
 }
 
 function utcDate(iso) {
@@ -548,7 +584,31 @@ function rowMatches(row, filters) {
   return true;
 }
 
-export function listJobs(store, filters = {}) {
+export function repDecision(row, approvals) {
+  const item = {
+    company: row.company,
+    jobNo: row.job_no || "",
+    zoho: row.zoho || "",
+    quote: row.zoho || row.job_no || "",
+    id: `${row.company}:${row.job_no || row.zoho || ""}`,
+  };
+  const [matched] = attachApprovalResponses([item], approvals);
+  return matched?.response || null;
+}
+
+export function workflowFor(row, { response = null, flags = [], edit = null } = {}) {
+  const undersold = (flags || []).some((flag) => /undersold|10%/i.test(String(flag)));
+  return {
+    validator: row?.validated ? "Validated" : "Not validated",
+    mikeEmail: undersold ? "not_sent" : "not_needed",
+    sentToRepAt: edit?.sentToRepAt || "",
+    rep: response ? { decision: response.decision, at: response.at || "", note: response.note || "" } : null,
+    adminApproved: row?.admin_approved !== false,
+    zeroCommission: (Number(row?.total_comm) || 0) === 0,
+  };
+}
+
+export function listJobs(store, filters = {}, approvals = null) {
   const rows = commissionRows(store).filter((row) => rowMatches(row, filters));
   rows.sort((a, b) => String(b.date_sold || "").localeCompare(String(a.date_sold || "")) || String(a.client || "").localeCompare(String(b.client || "")));
   const reps = [...new Set(commissionRows(store).map((row) => row.rep))].sort((a, b) => a.localeCompare(b));
@@ -567,6 +627,7 @@ export function listJobs(store, filters = {}) {
       commission: dollars(row.total_comm),
       sale: dollars(row.job_total),
       flags: row.validated ? [] : ["Needs review"],
+      workflow: workflowFor(row, { response: repDecision(row, approvals), flags: row.validated ? [] : ["Needs review"] }),
     })),
     reps: reps.map((rep) => ({ rep, demo: isJennyName(rep), label: isJennyName(rep) ? `${rep} (demo)` : rep })),
     count: rows.length,
@@ -583,7 +644,7 @@ function inPeriod(date, period) {
 
 export function buildPayroll(store, edits, period, today = denverToday()) {
   const selected = period?.start ? period : currentPeriod(today);
-  const sources = { column: 0, first_seen: 0, paid: 0, sale: 0, missing: 0 };
+  const sources = { pay_period: 0, paid: 0, computed: 0, missing: 0 };
   const groups = new Map();
   const jobs = [];
   for (const row of commissionRows(store)) {
@@ -613,7 +674,8 @@ export function buildPayroll(store, edits, period, today = denverToday()) {
       commission,
       date: when.date,
       dateSource: when.source,
-      dateSourceLabel: sourceLabel(when.source),
+      dateSourceLabel: sourceLabel(when.source, when.onSheet),
+      onSheet: when.onSheet !== false,
     };
     group.items.push(item);
     groups.set(key, group);
@@ -648,20 +710,18 @@ export function buildPayroll(store, edits, period, today = denverToday()) {
   };
 }
 
-function sourceLabel(source) {
-  if (source === "column") return "Admin approved date";
-  if (source === "first_seen") return "First seen admin approved";
-  if (source === "paid") return "Paid date";
-  if (source === "sale") return "Sale date";
+function sourceLabel(source, onSheet = true) {
+  if (source === "pay_period") return "Pay period";
+  if (source === "paid") return "1st/2nd Pd Date";
+  if (!onSheet || source === "computed") return "period not set on sheet";
   return "No date";
 }
 
 function dateSourceNote(sources) {
   const parts = [];
-  if (sources.column) parts.push(`${sources.column} from the admin approved date`);
-  if (sources.first_seen) parts.push(`${sources.first_seen} from the first ingest that saw Admin Approved`);
+  if (sources.pay_period) parts.push(`${sources.pay_period} from the Pay Period column`);
   if (sources.paid) parts.push(`${sources.paid} from 1ST PD DATE or Comm Paid`);
-  if (sources.sale) parts.push(`${sources.sale} from the sale date`);
+  if (sources.computed) parts.push(`${sources.computed} period not set on sheet`);
   if (sources.missing) parts.push(`${sources.missing} with no date`);
   if (!parts.length) return "No admin-approved commissions fall in this period.";
   return `Period dates: ${parts.join("; ")}. A recorded admin approved date is used first. Older approved rows with no recorded date use the paid date, then the sale date.`;
