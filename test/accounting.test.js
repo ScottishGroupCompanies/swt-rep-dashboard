@@ -176,7 +176,7 @@ test("SSG keeps the sheet sale, rate, and commission", () => {
   assert.equal(sheet.amounts.charged, 200);
   assert.equal(sheet.amounts.commission, 50);
   assert.equal(sheet.calculator.status, "ssg");
-  assert.match(sheet.rules, /commission sheet/);
+  assert.equal(sheet.rules, "");
 });
 
 test("payroll counts only admin-approved jobs in the period, with company subtotals", () => {
@@ -299,6 +299,13 @@ test("calculator lines fill film, size, price, list, and the bulk discount", () 
   assert.match(html, /\$\/SF/);
   assert.match(html, /Bulk discount/);
   assert.match(html, /French panes/);
+  assert.match(html, /Office 36x48 \(2\) Prestige 70/);
+  assert.match(html, /36 × 48 in, qty 2, 24 sq ft/);
+  assert.equal(html.includes("sheet-lines"), false);
+  assert.equal(html.includes("Exp."), false);
+  const editing = renderAccountingPage({ tab: "jobs", company: "all", rep: "all", status: "all", q: "", job, editingLines: "all" });
+  assert.match(editing, /sheet-lines/);
+  assert.match(editing, /data-path="lines.0.film"/);
 });
 
 test("Jenny demo quotes open with fake film lines", () => {
@@ -337,6 +344,10 @@ test("the breakdown page labels the paper sheet and a demo rep", () => {
   assert.match(html, /Total Commission/);
   assert.match(html, /Revert to Zoho/);
   assert.equal(html.includes("@"), false);
+  assert.equal(html.includes("Dana 7%"), false);
+  assert.equal(html.includes("SWT rules"), false);
+  const list = renderAccountingPage({ tab: "jobs", company: "all", rep: "all", status: "all", q: "", list: { count: 0, jobs: [] } });
+  assert.match(list, /Dana 7%/);
 });
 
 test("accounting API is closed to reps and open to accounting", async () => {

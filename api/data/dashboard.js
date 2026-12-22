@@ -1,4 +1,4 @@
-import { attachApprovalResponses } from "../../src/approval.js";
+import { attachApprovalResponses, splitAgreedApprovals } from "../../src/approval.js";
 import { commissionView, isJennyName, rowsForRep } from "../../src/approved-commissions.js";
 import { attachApprovalMath, attachCommissionMath } from "../../src/commission-math.js";
 import { COMPANIES, companyLabel } from "../../src/reps.js";
@@ -109,7 +109,13 @@ async function attachApprovals(result, session, commissionStore, query, snapshot
   } catch {
     stored = null;
   }
-  approval.items = await attachApprovalMath(attachApprovalResponses(approval.items, stored), rows, rep);
+  const split = splitAgreedApprovals(await attachApprovalMath(attachApprovalResponses(approval.items, stored), rows, rep));
+  approval.items = split.waiting;
+  approval.agreed = split.agreed.map((item) => ({
+    company: item.company,
+    jobNo: item.jobNo || "",
+    quote: item.quote || "",
+  }));
   return result;
 }
 

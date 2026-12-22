@@ -57,19 +57,95 @@ function lineCell(line, index, key, fields) {
   return `<td>${textInput(path, line[key], fields)}${hidden}</td>`;
 }
 
-function breakdown(job) {
+function present(value) {
+  return value != null && value !== "";
+}
+
+function lineMark(line) {
+  const flags = String(line.flags || "");
+  if (line.kind === "fee" || /\bfee\b/i.test(`${line.film || ""} ${line.itemName || ""}`)) return { key: "fee", label: "4% fee excluded" };
+  if (line.kind === "other" && /bulk discount/i.test(line.film || "")) return { key: "other", label: "Bulk discount · Other" };
+  if (line.kind === "cbond" || /C-Bond/i.test(flags)) return { key: "cbond", label: "C-Bond" };
+  if (/French panes/i.test(flags)) return { key: "french", label: "French panes" };
+  if (line.kind === "removal" || /Removal/i.test(flags)) return { key: "removal", label: "Removal" };
+  if (/Lump sum/i.test(flags)) return { key: "lump", label: "Lump sum" };
+  return null;
+}
+
+function sizesLine(line) {
+  const parts = [];
+  if (present(line.width) && present(line.height)) parts.push(`${line.width} × ${line.height} in`);
+  else if (present(line.width)) parts.push(`${line.width} in wide`);
+  else if (present(line.height)) parts.push(`${line.height} in high`);
+  if (present(line.qty)) parts.push(`qty ${line.qty}`);
+  if (present(line.sqft)) parts.push(`${line.sqft} sq ft`);
+  return parts.join(", ");
+}
+
+function lineCommission(line, rate) {
+  if (rate == null || !present(line.price)) return "";
+  if (line.kind === "fee" || line.kind === "attachment" || line.kind === "other") return "";
+  return money.format(Math.round(Number(rate) * Number(line.price) * 100) / 100);
+}
+
+function readLineCard(line, index, rate) {
+  const mark = lineMark(line);
+  const title = [line.film, line.itemName].filter(present).filter((value, index, all) => all.findIndex((item) => item.toLowerCase() === value.toLowerCase()) === index).join(" · ") || "Line";
+  const extras = [
+    present(line.room) ? line.room : "",
+    present(line.exposure) ? `Exp. ${line.exposure}` : "",
+    present(line.frame) ? line.frame : "",
+    present(line.pane) ? line.pane : "",
+    present(line.pricingGroup) ? `Group ${line.pricingGroup}` : "",
+  ].filter(Boolean);
+  const sizes = sizesLine(line);
+  const commission = lineCommission(line, rate);
+  return `<article class="line-card${mark ? ` mark-${mark.key}` : ""}">
+    <div class="line-card-top">
+      <div>
+        <h3>${esc(title)}</h3>
+        ${line.description ? `<p class="line-desc">${esc(line.description)}</p>` : ""}
+        ${extras.length ? `<p class="caption">${esc(extras.join(" · "))}</p>` : ""}
+        ${line.flags && (!mark || !String(line.flags).includes(mark.label.split(" · ")[0])) ? `<p class="caption">${esc(line.flags)}</p>` : line.flags && mark && line.flags !== mark.label ? `<p class="caption">${esc(line.flags)}</p>` : ""}
+        ${sizes ? `<p class="line-sizes">${esc(sizes)}</p>` : ""}
+      </div>
+      <button type="button" data-accounting-action="edit-line" data-line="${index}">Edit</button>
+    </div>
+    ${mark ? `<p class="line-mark">${esc(mark.label)}</p>` : ""}
+    <dl class="line-amounts">
+      ${present(line.sellPerSf) ? `<div><dt>$/SF</dt><dd>${money.format(line.sellPerSf)}</dd></div>` : ""}
+      ${present(line.listPrice) ? `<div><dt>List</dt><dd>${money.format(line.listPrice)}</dd></div>` : ""}
+      ${present(line.price) ? `<div><dt>Charged</dt><dd>${money.format(line.price)}</dd></div>` : ""}
+      ${commission ? `<div><dt>Commission</dt><dd>${commission}</dd></div>` : ""}
+    </dl>
+  </article>`;
+}
+
+function editLineTable(lines, fields, onlyIndex) {
+  const rows = lines.map((line, index) => {
+    if (onlyIndex != null && index !== onlyIndex) return "";
+    return `<tr>${LINE_COLUMNS.map(([key]) => lineCell(line, index, key, fields)).join("")}</tr>`;
+  }).join("");
+  return `<div class="scroll"><table class="jobs sheet-lines"><thead><tr>${LINE_COLUMNS.map(([, label]) => `<th>${label}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${LINE_COLUMNS.length}">No line items yet. Add a line to build the sheet.</td></tr>`}</tbody></table></div>`;
+}
+
+function breakdown(job, state = {}) {
   const fields = job.editedFields || [];
   const amounts = job.amounts || {};
   const lines = job.lines || [];
   const ratePercent = amounts.rate == null ? "" : Math.round(amounts.rate * 10000) / 100;
   const flags = (job.flags || []).map((flag) => `<span class="pill ${flag === "Needs review" ? "warn" : flag === "Card fee" ? "muted" : "danger"}">${esc(flag)}</span>`).join(" ");
-  const body = lines.length
-    ? lines.map((line, index) => `<tr>${LINE_COLUMNS.map(([key]) => lineCell(line, index, key, fields)).join("")}</tr>`).join("")
-    : `<tr><td colspan="${LINE_COLUMNS.length}">No line items yet. Add a line to build the sheet.</td></tr>`;
+  const editing = state.editingLines;
+  const editingAll = editing === "all";
+  const editingOne = Number.isInteger(editing) ? editing : null;
+  const lineView = editingAll || editingOne != null
+    ? `${editLineTable(lines, fields, editingAll ? null : editingOne)}<p class="sheet-actions"><button type="button" data-accounting-action="done-edit">Done editing</button></p>`
+    : `<div class="line-list">${lines.length ? lines.map((line, index) => readLineCard(line, index, amounts.rate)).join("") : `<p class="notice">No line items yet. Add a line to build the sheet.</p>`}</div>`;
   return `<article class="card sheet-card">
     <div class="sheet-toolbar">
       <button type="button" data-accounting-action="back">All jobs</button>
       <div class="sheet-actions">
+        <button type="button" data-accounting-action="edit-lines">Edit lines</button>
         <button type="button" data-accounting-action="add-line">Add line</button>
         <button type="button" data-accounting-action="save">Save edits</button>
         <button type="button" data-accounting-action="revert">Revert to Zoho</button>
@@ -91,7 +167,7 @@ function breakdown(job) {
         ["Zoho estimate", "header.zoho", job.header?.zoho],
       ].map(([label, path, value]) => `<label>${esc(label)}${textInput(path, value, fields)}</label>`).join("")}
     </div>
-    <div class="scroll"><table class="jobs sheet-lines"><thead><tr>${LINE_COLUMNS.map(([, label]) => `<th>${label}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
+    ${lineView}
     <p class="caption">Total sq ft ${esc(job.totalSqft || 0)}</p>
     <div class="sheet-totals">
       ${amountRow("Film Total", "amounts.filmTotal", amounts.filmTotal, fields)}
@@ -113,7 +189,6 @@ function breakdown(job) {
       <label class="sheet-check${edited(fields, "amounts.paidByCard")}"><input data-path="amounts.paidByCard" type="checkbox" ${amounts.paidByCard ? "checked" : ""} /> Paid by card</label>
     </div>
     <p class="caption">Sheet sale ${money.format(job.sheetSale || 0)} · Sheet commission ${money.format(job.sheetCommission || 0)}</p>
-    <p class="caption">${esc(job.rules || "")}</p>
   </article>`;
 }
 
@@ -242,13 +317,13 @@ export function renderAccountingPage(state) {
   const tab = state.tab === "payroll" ? "payroll" : "jobs";
   const error = state.error ? `<p class="notice">${esc(state.error)}</p>` : "";
   const demoNote = state.demoView ? `<p class="notice">Demo view. These are Jenny's demo rows.</p>` : "";
-  const body = tab === "payroll" ? `${demoNote}${payroll(state)}` : state.job ? `${demoNote}${breakdown(state.job)}` : `<section class="card"><h2>Commission jobs</h2><p class="caption">${state.list ? `${state.list.count || 0} jobs` : "Loading jobs."} SWT and SSG. SHI is later. Edits stay on this accounting view.</p>${demoNote}${agreeNotice(state.list?.jobs)}${jobTable(state.list)}</section>`;
+  const body = tab === "payroll" ? `${demoNote}${payroll(state)}` : state.job ? `${demoNote}${breakdown(state.job, state)}` : `<section class="card"><h2>Commission jobs</h2><p class="caption">${state.list ? `${state.list.count || 0} jobs` : "Loading jobs."} SWT and SSG. SHI is later. Edits stay on this accounting view.</p>${demoNote}${agreeNotice(state.list?.jobs)}${jobTable(state.list)}</section>`;
   return `<div class="accounting">
     <div class="switch accounting-tabs">
       <button type="button" data-accounting-tab="jobs" class="${tab === "jobs" ? "active" : ""}" aria-pressed="${tab === "jobs"}">Commission breakdowns</button>
       <button type="button" data-accounting-tab="payroll" class="${tab === "payroll" ? "active" : ""}" aria-pressed="${tab === "payroll"}">Payroll</button>
     </div>
-    ${tab === "jobs" && !state.job ? filters(state) : ""}
+    ${tab === "jobs" && !state.job ? `<p class="caption">SWT rates: Dana 7%, Amy 5%, Blake, Scott, and John 15%.</p>${filters(state)}` : ""}
     ${error}
     ${body}
   </div>`;
@@ -276,5 +351,5 @@ export function readAccountingForm(root) {
       else lines[at][key] = input.value;
     }
   }
-  return { header, lines: lines.filter(Boolean), amounts, touched };
+  return { header, lines, amounts, touched };
 }

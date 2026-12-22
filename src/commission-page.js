@@ -66,7 +66,7 @@ function filterBlock(block, year) {
 
 export function omitQueuedPending(commission) {
   const source = commission || {};
-  const queue = source.approval?.open ? source.approval.items || [] : [];
+  const queue = source.approval?.open ? [...(source.approval.items || []), ...(source.approval.agreed || [])] : [];
   if (!queue.length) return source;
   const hidden = new Set(queue.map((item) => `${item.company}:${item.jobNo || item.quote || ""}`));
   const rows = (source.pending?.rows || []).filter((row) => !hidden.has(`${row.company}:${row.jobNo || ""}`));

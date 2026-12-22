@@ -8,6 +8,7 @@ import { handle as ingest } from "../api/ingest/data.js";
 import { handle as commission } from "../api/ingest/commission.js";
 import { setClerkDepsForTests } from "../api/lib/clerk.js";
 import { handle as approval } from "../api/data/approval.js";
+import { handle as accountingApi } from "../api/data/accounting.js";
 import { memoryCommission, readApprovals, readSnapshot, resetMemoryStore } from "../api/lib/store.js";
 
 process.env.DATA_STORE = "memory";
@@ -559,14 +560,15 @@ test("demo agree and dispute persist, and a real rep queue stays empty", async (
     headers: as("lead"),
     url: "/api/data/dashboard?company=SWT&view=demo",
   });
-  const agreed = again.body.commission.approval.items.find((item) => item.jobNo === "D-2");
+  assert.equal(again.body.commission.approval.items.some((item) => item.jobNo === "D-2"), false);
+  assert.equal(again.body.commission.approval.agreed.some((item) => item.jobNo === "D-2"), true);
   const disputed = again.body.commission.approval.items.find((item) => item.jobNo === "D-3");
-  assert.equal(agreed.response.decision, "agree");
-  assert.equal(agreed.response.note, "Looks right");
-  assert.ok(agreed.response.at);
   assert.equal(disputed.response.decision, "dispute");
   assert.equal(disputed.response.note, "Rate is off");
   assert.equal(again.body.commission.totals.approved, 30);
+  const books = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: as("lead"), query: {} });
+  const agreedJob = books.body.jobs.find((job) => job.jobNo === "D-2" || job.zoho === "Z-2");
+  assert.equal(agreedJob.workflow.rep.decision, "agree");
   assert.equal(again.body.kpis.sales, 100);
   const stored = await readApprovals();
   assert.equal(stored.responses.length, 2);
@@ -586,6 +588,7 @@ test("demo agree and dispute persist, and a real rep queue stays empty", async (
     headers: as("lead"),
     url: "/api/data/dashboard?company=SWT&view=demo",
   });
+  assert.equal(cleared.body.commission.approval.items.some((item) => item.jobNo === "D-2"), true);
   assert.equal(cleared.body.commission.approval.items.every((item) => !item.response), true);
   assert.equal((await readApprovals()).responses.length, 0);
 

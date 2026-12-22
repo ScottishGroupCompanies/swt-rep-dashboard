@@ -293,6 +293,22 @@
     }
     .sheet-input.edited, .sheet-check.edited { border-color: var(--warn); background: #fff7ed; }
     .sheet-lines .sheet-input { min-width: 72px; }
+    .line-list { display: grid; gap: 10px; margin-top: 8px; }
+    .line-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: #fff; }
+    .line-card h3 { margin: 0; font-size: 1rem; color: var(--navy); }
+    .line-card-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+    .line-desc, .line-sizes { margin: 4px 0 0; overflow-wrap: anywhere; }
+    .line-sizes { font-weight: 600; }
+    .line-mark { margin: 8px 0 0; font-size: .78rem; font-weight: 700; }
+    .line-amounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 10px 0 0; }
+    .line-amounts div { display: flex; justify-content: space-between; gap: 8px; }
+    .line-amounts dt { color: var(--muted); font-weight: 600; }
+    .line-amounts dd { margin: 0; font-weight: 700; }
+    .line-card.mark-cbond { border-color: #93c5fd; background: #f8fbff; }
+    .line-card.mark-french { border-color: #c4b5fd; background: #faf8ff; }
+    .line-card.mark-fee { border-color: #d6d3d1; background: #fafaf9; }
+    .line-card.mark-other { border-color: #fdba74; background: #fff7ed; }
+    .line-card.mark-removal, .line-card.mark-lump { border-color: #86efac; background: #f0fdf4; }
     .sheet-totals { display: grid; grid-template-columns: minmax(260px, 460px); gap: 8px; margin-top: 14px; margin-left: auto; }
     .sheet-total { display: grid; grid-template-columns: 1fr 140px; gap: 8px; align-items: center; }
     .sheet-check { display: flex; gap: 8px; align-items: center; }

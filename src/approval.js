@@ -75,6 +75,17 @@ function sameItem(item, row) {
   return quote === item.jobNo || quote === item.zoho || quote === item.quote || quote === item.id;
 }
 
+/** Agreed cards leave the Approve queue. Disputes stay until accounting acts. */
+export function splitAgreedApprovals(items) {
+  const waiting = [];
+  const agreed = [];
+  for (const item of items || []) {
+    if (item?.response?.decision === "agree") agreed.push(item);
+    else waiting.push(item);
+  }
+  return { waiting, agreed };
+}
+
 export function attachApprovalResponses(items, store) {
   const responses = Array.isArray(store?.responses) ? store.responses : [];
   return (items || []).map((item) => {

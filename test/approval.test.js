@@ -7,6 +7,7 @@ import {
   clearDemoResponses,
   notifyApprovalDecision,
   recordApproval,
+  splitAgreedApprovals,
 } from "../src/approval.js";
 import { commissionView, prepareCommissionSnapshot } from "../src/approved-commissions.js";
 import { omitQueuedPending, renderApprovalSection, renderCommissionMath } from "../src/commission-page.js";
@@ -226,11 +227,37 @@ test("commission math names the SWT tier and SSG sheet numbers", () => {
   const html = renderCommissionMath(math);
   assert.match(html, /Charged \(pre-fee\)/);
   assert.match(html, /Prestige 70/);
+  assert.equal(html.includes("Dana"), false);
+  assert.equal(html.includes("Amy"), false);
+  assert.equal(html.includes("Blake"), false);
   const ssg = renderCommissionMath(sheetMath({ company: "SSG", job_total: 10000, total_comm: 1500, percent: "15%" }));
   assert.match(ssg, /Sale/);
   assert.match(ssg, /15%/);
   assert.match(ssg, /\$15\.00/);
   assert.equal(ssg.includes("Charged (pre-fee)"), false);
+});
+
+test("agreed cards leave the queue and disputed cards stay", () => {
+  const split = splitAgreedApprovals([
+    { jobNo: "D-2", response: { decision: "agree" } },
+    { jobNo: "D-3", response: { decision: "dispute" } },
+    { jobNo: "D-4" },
+  ]);
+  assert.deepEqual(split.waiting.map((item) => item.jobNo), ["D-3", "D-4"]);
+  assert.deepEqual(split.agreed.map((item) => item.jobNo), ["D-2"]);
+  const hidden = omitQueuedPending({
+    approval: {
+      open: true,
+      items: split.waiting.map((item) => ({ company: "SWT", jobNo: item.jobNo })),
+      agreed: split.agreed.map((item) => ({ company: "SWT", jobNo: item.jobNo })),
+    },
+    pending: { count: 3, totalComm: 3, jobTotal: 3, rows: [
+      { company: "SWT", jobNo: "D-2", totalComm: 1, jobTotal: 1 },
+      { company: "SWT", jobNo: "D-3", totalComm: 1, jobTotal: 1 },
+      { company: "SWT", jobNo: "D-4", totalComm: 1, jobTotal: 1 },
+    ] },
+  });
+  assert.equal(hidden.pending.count, 0);
 });
 
 test("approval responses round-trip through R2", async () => {

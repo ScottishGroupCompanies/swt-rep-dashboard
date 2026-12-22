@@ -461,7 +461,7 @@ export function baselineBreakdown(row, calculator) {
     totalSqft: draft.totalSqft || 0,
     flags: draft.flags || [],
     math: draft.math || null,
-    rules: company === "SWT" ? swtRuleText(row.rep, draft.amounts.rate) : "SSG uses the commission sheet: sale, rate, and commission. There is no SWT calculator for this company.",
+    rules: "",
     calculator: {
       status: calculatorStatus,
       quote: calculator?.quote || calculatorQuote(row),
@@ -471,11 +471,6 @@ export function baselineBreakdown(row, calculator) {
     editedFields: [],
     source: job ? "calculator" : "sheet",
   };
-}
-
-function swtRuleText(rep, rate) {
-  const shown = rate == null ? "no SWT rate for this name" : `${round2(rate * 100)}%`;
-  return `SWT rules for ${rep} (${shown}). Dana 7%, Amy 5%, Blake, Scott, and John 15%. The 4% fee, attachments, travel, and lifts are excluded. At or above list, commission is the rate times the charged commissionable amount. Under list by less than 10%, it is the rate times list minus half the shortfall. At 10% or more under list, commission is $0 unless a manager approved it in writing, and then it is the rate times the commissionable amount. A card payment over $10,000 deducts 2.9% after that tier.`;
 }
 
 function calculatorMessage(company, status) {

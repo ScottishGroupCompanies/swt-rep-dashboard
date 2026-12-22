@@ -28,6 +28,7 @@ const accounting = {
   list: null,
   payroll: null,
   error: "",
+  editingLines: null,
 };
 const painters = new Map();
 
@@ -741,6 +742,7 @@ async function refreshAccounting() {
     accounting.period = body.payroll?.period?.start || accounting.period;
   } else if (body.tab === "job") {
     accounting.job = body.job;
+    accounting.editingLines = null;
     accounting.jobId = body.job?.id || accounting.jobId;
   } else {
     accounting.list = body;
@@ -767,6 +769,22 @@ async function postAccounting(payload) {
   accounting.job = body.job;
   accounting.jobId = body.job?.id || accounting.jobId;
   if (current) render(current);
+}
+
+function mergeAccountingForm(job, form) {
+  const lines = (job.lines || []).map((line, index) => (form.lines?.[index] ? { ...line, ...form.lines[index] } : line));
+  if ((form.lines || []).length > lines.length) {
+    for (let index = lines.length; index < form.lines.length; index += 1) {
+      if (form.lines[index]) lines.push(form.lines[index]);
+    }
+  }
+  return {
+    ...job,
+    header: { ...job.header, ...form.header },
+    amounts: { ...job.amounts, ...form.amounts },
+    lines,
+    touched: form.touched || [],
+  };
 }
 
 function blankLine() {
@@ -803,6 +821,7 @@ function handleAccountingClick(event) {
   if (action === "back") {
     accounting.job = null;
     accounting.jobId = "";
+    accounting.editingLines = null;
     render(current);
     void refreshAccounting();
     return true;
@@ -814,15 +833,33 @@ function handleAccountingClick(event) {
     void refreshAccounting();
     return true;
   }
+  if (action === "edit-lines" && accounting.job) {
+    accounting.editingLines = "all";
+    render(current);
+    return true;
+  }
+  if (action === "edit-line" && accounting.job) {
+    accounting.editingLines = Number(event.target.closest("[data-accounting-action]").dataset.line);
+    render(current);
+    return true;
+  }
+  if (action === "done-edit" && accounting.job) {
+    accounting.job = mergeAccountingForm(accounting.job, readAccountingForm(document.getElementById("dash")));
+    accounting.editingLines = null;
+    render(current);
+    return true;
+  }
   if (action === "add-line" && accounting.job) {
-    const form = readAccountingForm(document.getElementById("dash"));
-    accounting.job = { ...accounting.job, header: { ...accounting.job.header, ...form.header }, amounts: { ...accounting.job.amounts, ...form.amounts }, lines: [...form.lines, blankLine()] };
+    const job = mergeAccountingForm(accounting.job, readAccountingForm(document.getElementById("dash")));
+    accounting.job = { ...job, lines: [...(job.lines || []), blankLine()] };
+    accounting.editingLines = "all";
     render(current);
     return true;
   }
   if (action === "save" && accounting.jobId) {
-    const form = readAccountingForm(document.getElementById("dash"));
-    void postAccounting({ job: accounting.jobId, ...form });
+    const job = mergeAccountingForm(accounting.job, readAccountingForm(document.getElementById("dash")));
+    accounting.editingLines = null;
+    void postAccounting({ job: accounting.jobId, header: job.header, lines: job.lines, amounts: job.amounts, touched: job.touched || [] });
     return true;
   }
   if (action === "revert" && accounting.jobId) {
@@ -926,7 +963,7 @@ function render(data) {
   }
 
   if (data.empty) {
-    document.getElementById("dash").innerHTML = `${approvalSection(data)}<section class="card"><h2>Waiting for sales data</h2><p>${esc(data.message || "No sales file has been uploaded yet.")}</p></section>`;
+    document.getElementById("dash").innerHTML = `<section class="card"><h2>Waiting for sales data</h2><p>${esc(data.message || "No sales file has been uploaded yet.")}</p></section>`;
     return;
   }
 
@@ -934,7 +971,6 @@ function render(data) {
   const monthKeys = [...new Set((data.jobs || []).map((job) => canonicalMonth(job.month, job.year)).filter(Boolean))].sort();
   const compareMonths = compareMonthKeys(data.jobs || []);
   document.getElementById("dash").innerHTML = `
-    ${approvalSection(data)}
     <section class="kpi-grid">
       <article class="kpi accent"><div class="label">Sales</div><div class="value" id="kpiSales">${money.format(kpis.sales)}</div><div class="hint">${kpis.jobs} jobs on sheet ${esc(data.year || "")}</div></article>
       <article class="kpi"><div class="label">Jobs</div><div class="value">${kpis.jobs}</div><div class="hint">Every row on this sheet tab</div></article>
@@ -989,6 +1025,8 @@ function render(data) {
 function approvalSection(data) {
   const approval = data?.commission?.approval;
   const count = approval?.items?.length || 0;
+  const pages = Math.max(1, Math.ceil(count / 2));
+  if (approvalPage > pages - 1) approvalPage = pages - 1;
   const open = openApproval(count);
   return renderApprovalSection(approval, { reset: Boolean(data?.personalDemo), open, page: approvalPage });
 }

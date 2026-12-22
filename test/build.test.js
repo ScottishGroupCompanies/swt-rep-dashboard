@@ -29,6 +29,8 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.match(commissions, /data-approval-decision="dispute"/);
   assert.match(commissions, /Reset demo/);
   assert.match(client, /\/api\/data\/approval/);
+  assert.equal((client.match(/approvalSection\(data\)/g) || []).length, 2);
+  assert.match(client, /return `\$\{approvalSection\(data\)\}\$\{rendered\.html\}`/);
   assert.match(html, /\.approval-actions/);
   assert.match(commissions, /data-collapse="pending"/);
   assert.match(commissions, /payout-upcoming/);
