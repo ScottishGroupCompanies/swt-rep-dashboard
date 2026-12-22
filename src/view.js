@@ -1,4 +1,4 @@
-import { commissionView, isJennyName, jennySalesJobs, JENNY_REP, repHasCommission, sameRep } from "./approved-commissions.js";
+import { commissionView, isJennyName, jennySalesJobs, JENNY_REP, rowsForRep, sameRep } from "./approved-commissions.js";
 import { change } from "./compare.js";
 import { compareReps } from "./rep-compare.js";
 import { COMPANIES, companyLabel, firstName, isExcludedRep, isUnmatchedInitialCode, repKey } from "./reps.js";
@@ -71,13 +71,16 @@ export function fullNameForKey(snapshot, key) {
   return fullNames(snapshot).find((name) => repKey(name) === key) || null;
 }
 
-export function companiesForRep(snapshot, fullName) {
+export function companiesForRep(snapshot, fullName, commissionStore = null) {
   const found = new Set();
   for (const row of snapshot?.reps?.reps || []) {
     if (row.rep === fullName) found.add(row.company);
   }
   for (const job of allJobs(snapshot)) {
     if (job.rep === fullName) found.add(job.company);
+  }
+  for (const row of rowsForRep(commissionStore, fullName)) {
+    if (row.company === "SWT" || row.company === "SSG") found.add(row.company);
   }
   return COMPANIES.filter((company) => found.has(company));
 }
@@ -391,12 +394,7 @@ export function buildDashboard(snapshot, session, query, commissionStore = null,
     }
   }
 
-  let allowed = session.role === "admin" ? ADMIN_COMPANIES : companiesForRep(snapshot, session.rep);
-  if (session.role !== "admin" && !allowed.length && isJennyName(session.rep)) {
-    allowed = ["SWT", "SSG"];
-  } else if (session.role !== "admin" && !allowed.length && repHasCommission(commissionStore, session.rep)) {
-    allowed = [...COMPANIES];
-  }
+  let allowed = session.role === "admin" ? ADMIN_COMPANIES : companiesForRep(snapshot, session.rep, commissionStore);
   const commissionRep = viewingFull || (session.role === "rep" ? session.rep : null);
   if (!allowed.length) {
     return {

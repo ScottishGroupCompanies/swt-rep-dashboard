@@ -143,6 +143,42 @@ test("HOO stays in company totals and off the login list", () => {
   assert.equal(blocked.body.kpis.sales, 25);
 });
 
+test("a single-company rep gets only that company, and a multi-company rep keeps both", () => {
+  const prepared = prepareSnapshot(
+    payload(
+      [job({ rep: "Ben Sample", amount: 40, amount_pre_fee: 40 })],
+      [job({ company: "SSG", rep: "Ada Example", amount: 25, amount_pre_fee: 25 })],
+      [
+        { company: "SWT", rep: "Ben Sample", active: true },
+        { company: "SSG", rep: "Ada Example", active: true },
+        { company: "SWT", rep: "Ada Example", active: true },
+      ],
+    ),
+  );
+  assert.equal(prepared.ok, true, prepared.errors?.join(" "));
+  const ben = buildDashboard(prepared.snapshot, { role: "rep", name: "Ben", rep: "Ben Sample" }, {});
+  assert.deepEqual(ben.body.companies.map((company) => company.id), ["SWT"]);
+  assert.equal(ben.body.company, "SWT");
+  const other = buildDashboard(prepared.snapshot, { role: "rep", name: "Ben", rep: "Ben Sample" }, { company: "SSG" });
+  assert.equal(other.status, 403);
+
+  const both = prepareSnapshot(
+    payload(
+      [job({ rep: "Ada Example", amount: 90, amount_pre_fee: 90 })],
+      [job({ company: "SSG", rep: "Ada Example", amount: 25, amount_pre_fee: 25 })],
+      [
+        { company: "SWT", rep: "Ada Example", active: true },
+        { company: "SSG", rep: "Ada Example", active: true },
+      ],
+    ),
+  );
+  const ada = buildDashboard(both.snapshot, { role: "rep", name: "Ada", rep: "Ada Example" }, { company: "SWT" });
+  assert.deepEqual(ada.body.companies.map((company) => company.id), ["SWT", "SSG"]);
+
+  const admin = buildDashboard(prepared.snapshot, { role: "admin", name: "Jordan", rep: null }, { company: "SWT" });
+  assert.deepEqual(admin.body.companies.map((company) => company.id), ["SGC", "SWT", "SSG", "SHI"]);
+});
+
 test("a mismatched amount is rejected and an empty file is not a partial wipe", () => {
   const bad = prepareSnapshot(
     payload([job({ amount: 10, amount_pre_fee: 12 })], [], reps),

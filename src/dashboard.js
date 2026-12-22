@@ -1044,14 +1044,17 @@ function render(data) {
   if (data.year) yearSelect.value = data.year;
   yearSelect.disabled = onAccounting || onCommissions || !(data.years || []).length;
   yearSelect.parentElement.hidden = onAccounting;
-  document.getElementById("companySwitch").innerHTML = onAccounting
+  const companyChoices = data.companies || [];
+  const showCompanyToggle = data.role === "admin" || companyChoices.length > 1;
+  document.getElementById("companySwitch").innerHTML = onAccounting || !showCompanyToggle
     ? ""
-    : (data.companies || [])
+    : companyChoices
     .map(
       (company) =>
         `<button type="button" data-company="${esc(company.id)}" class="${company.id === data.company ? "active" : ""}" aria-pressed="${company.id === data.company}">${esc(company.label)}</button>`,
     )
     .join("");
+  document.getElementById("companySwitch").hidden = onAccounting || !showCompanyToggle;
   const sectionSwitch = document.getElementById("sectionSwitch");
   sectionSwitch.innerHTML = sectionButtons(data, onCommissions, onAccounting);
   if (onAccounting) {

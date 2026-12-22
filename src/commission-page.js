@@ -362,6 +362,13 @@ function commissionCaption(totals) {
   return `${row.count} approved · ${money.format(row.approved || 0)} commission · ${money.format(row.paid || 0)} paid · ${money.format(row.scheduled || 0)} scheduled · ${money.format(row.unpaid || 0)} unpaid`;
 }
 
+function showCommissionCompany(view, company, scope) {
+  if (scope === "all") return true;
+  const block = company === "SSG" ? view.ssg : view.swt;
+  if ((block?.rows || []).length || (block?.totals?.count || 0)) return true;
+  return (view.pending?.rows || []).some((row) => row.company === company);
+}
+
 function commissionCompany(title, block, scope) {
   const data = block || { totals: { approved: 0, paid: 0, scheduled: 0, unpaid: 0, count: 0 }, rows: [], reps: [] };
   const groups = scope === "all" ? data.reps || [] : [];
@@ -540,8 +547,8 @@ export function renderCommissionPage(commission, state = {}) {
     </section>
     ${scheduleCard(view.schedule)}
     ${count ? "" : `<section class="card"><h2>Commissions</h2><p class="notice">No admin-approved commissions yet.</p></section>`}
-    ${commissionCompany("Scottish Window Tinting", view.swt, scope)}
-    ${commissionCompany("Scottish Stained Glass", view.ssg, scope)}
+    ${showCommissionCompany(view, "SWT", scope) ? commissionCompany("Scottish Window Tinting", view.swt, scope) : ""}
+    ${showCommissionCompany(view, "SSG", scope) ? commissionCompany("Scottish Stained Glass", view.ssg, scope) : ""}
     ${pendingCard(view)}`;
   return { html, year: applied.year, month, years: applied.years };
 }
