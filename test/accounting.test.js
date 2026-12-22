@@ -388,9 +388,17 @@ test("accounting API is closed to reps and open to accounting", async () => {
   assert.equal(rep.status, 403);
   const books = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer books" }, query: {} });
   assert.equal(books.status, 403);
-  const adminClosed = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer admin" }, query: {} });
-  assert.equal(adminClosed.status, 403);
-  assert.equal(JSON.stringify(adminClosed.body).includes("Demo Shop"), false);
+  const adminOpen = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer admin" }, query: {} });
+  assert.equal(adminOpen.status, 200);
+  assert.equal(adminOpen.body.jobs[0].demo, true);
+  assert.equal(adminOpen.body.approvalProcess, false);
+  const pausedSend = await accountingApi({
+    method: "POST",
+    url: "/api/data/accounting",
+    headers: { authorization: "Bearer admin" },
+    body: { job: adminOpen.body.jobs[0].id, action: "sent-to-rep" },
+  });
+  assert.equal(pausedSend.status, 403);
   setClerkDepsForTests(null);
   resetMemoryStore();
   for (const [key, value] of Object.entries({

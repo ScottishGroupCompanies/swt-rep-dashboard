@@ -27,7 +27,9 @@ test("only Jenny's admin demo can use approval while it is closed", () => {
   assert.equal(approvalProcessAllowed({ role: "admin", name: "Admin" }, "demo", before), false);
   assert.equal(approvalProcessAllowed({ role: "rep", name: "Jenny", rep: "Jenny" }, "demo", before), false);
   assert.equal(commissionViewAllowed({ role: "rep", rep: "Ada Example", name: "Ada" }, before), false);
-  assert.equal(commissionViewAllowed({ role: "admin", name: "Admin" }, before), false);
+  assert.equal(commissionViewAllowed({ role: "admin", name: "Jordan" }, before), true);
+  assert.equal(commissionViewAllowed({ role: "admin", name: "Katie" }, before), true);
+  assert.equal(commissionViewAllowed({ role: "accounting", name: "Books" }, before), false);
   assert.equal(commissionViewAllowed({ role: "rep", rep: "Jenny", name: "Jenny" }, before), true);
   assert.equal(commissionViewAllowed(jenny, before), true);
 });
