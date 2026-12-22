@@ -122,9 +122,9 @@ function generatedFixture(row) {
   const quote = demoQuoteKey(`${row?.zoho || ""} ${row?.job_no || ""}`);
   const scene = DEMO_SCENES[quote] || { price: "at_list", quote: "match" };
   const sheet = sale && sale > 0 ? sale : (commission > 0 ? round2((commission / DEMO_RATE) * 1.04) : 100);
+  const charged = sheet;
   const quoteAmount = scene.quote === "mismatch" ? round2(sheet * 0.92) : sheet;
-  const charged = round2(quoteAmount / 1.04);
-  const fee = round2(quoteAmount - charged);
+  const fee = round2(charged * 0.04);
   let list = charged;
   if (scene.price === "oversold") list = round2(charged * 0.9);
   if (scene.price === "undersold") list = round2(charged / 0.95);

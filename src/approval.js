@@ -54,6 +54,7 @@ export function recordApproval(store, record) {
     updated_at: record.at || new Date().toISOString(),
     responses: kept.slice(-MAX_RESPONSES),
     sends: Array.isArray(store?.sends) ? store.sends : [],
+    adminMarks: Array.isArray(store?.adminMarks) ? store.adminMarks : [],
   };
 }
 
@@ -64,12 +65,34 @@ export function clearDemoResponses(store, at) {
   const sends = (Array.isArray(store?.sends) ? store.sends : []).filter(
     (row) => row?.demo !== true && !isJennyName(row?.rep),
   );
+  const adminMarks = (Array.isArray(store?.adminMarks) ? store.adminMarks : []).filter(
+    (row) => row?.demo !== true && !isJennyName(row?.rep),
+  );
   return {
     version: 1,
     updated_at: clip(at, 40) || new Date().toISOString(),
     responses,
     sends,
+    adminMarks,
   };
+}
+
+export function recordAdminMark(store, record) {
+  const key = responseKey(record);
+  const kept = (Array.isArray(store?.adminMarks) ? store.adminMarks : []).filter((row) => responseKey(row) !== key);
+  kept.push(record);
+  return {
+    version: 1,
+    updated_at: record.markedAt || new Date().toISOString(),
+    responses: Array.isArray(store?.responses) ? store.responses : [],
+    sends: Array.isArray(store?.sends) ? store.sends : [],
+    adminMarks: kept.slice(-MAX_RESPONSES),
+  };
+}
+
+export function latestAdminMark(item, store) {
+  const marks = Array.isArray(store?.adminMarks) ? store.adminMarks : [];
+  return [...marks].reverse().find((row) => sameQuote(item, row)) || null;
 }
 
 function sameQuote(item, row) {
@@ -98,6 +121,7 @@ export function recordSend(store, record) {
     updated_at: record.sentAt || new Date().toISOString(),
     responses: Array.isArray(store?.responses) ? store.responses : [],
     sends: kept.slice(-MAX_RESPONSES),
+    adminMarks: Array.isArray(store?.adminMarks) ? store.adminMarks : [],
   };
 }
 

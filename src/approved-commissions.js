@@ -655,8 +655,14 @@ function usableRow(row) {
   return row && (row.company === "SWT" || row.company === "SSG");
 }
 
-function isApproved(row) {
-  return row.admin_approved !== false;
+function demoMarked(row, marks) {
+  if (!isJennyName(row?.rep) || !Array.isArray(marks) || !marks.length) return false;
+  const quote = String(row.zoho || row.job_no || "");
+  return marks.some((mark) => mark?.demo === true && mark.company === row.company && (mark.quote === quote || mark.quote === row.job_no || mark.quote === row.zoho));
+}
+
+function isApproved(row, marks) {
+  return row.admin_approved !== false || demoMarked(row, marks);
 }
 
 export function rowsForRep(store, repName) {
@@ -796,8 +802,8 @@ export function commissionView(store, repName, options = {}) {
   const today = asOfDay(options.today || denverToday());
   let rows = all ? rowsForAll(store) : rowsForRep(store, repName);
   if (options.omitDemo) rows = rows.filter((row) => !isJennyName(row.rep));
-  const approved = rows.filter(isApproved);
-  const pending = rows.filter((row) => !isApproved(row));
+  const approved = rows.filter((row) => isApproved(row, options.demoApproved));
+  const pending = rows.filter((row) => !isApproved(row, options.demoApproved));
   const publicRows = sortRows(approved).map((row) => toPublic(row, today, all));
   return {
     status: "ready",

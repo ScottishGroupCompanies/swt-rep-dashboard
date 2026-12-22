@@ -195,13 +195,17 @@ function breakdown(job, state = {}) {
     ${job.quoteStatusLabel ? `<p class="notice">${esc(job.quoteStatusLabel)}. No commission until the quote is accepted or invoiced.</p>` : ""}
     ${quoteCheckBlock(job.quoteCheck, job.priceVerdict)}
     <p class="caption">Sheet sale ${money.format(job.sheetSale || 0)} · Sheet commission ${money.format(job.sheetCommission || 0)}</p>
+    ${job.workflow?.zohoReminder ? `<p class="notice">${esc(job.workflow.zohoReminder)}</p>` : ""}
     ${sendFooter(job)}
   </article>`;
 }
 
 function sendFooter(job) {
   const flow = job.workflow || {};
-  if (flow.adminApproved) return "";
+  if (flow.stage === "agreed") {
+    return `<p class="sheet-actions send-footer"><button type="button" data-accounting-action="admin-approved">Mark admin approved</button></p>`;
+  }
+  if (flow.adminApproved || flow.stage === "approved") return "";
   const canSend = flow.stage === "disputed" || !flow.sentToRepAt;
   if (!canSend) return "";
   const label = flow.stage === "disputed" ? "Re-send to rep" : "Send to rep";
@@ -298,7 +302,7 @@ function jobTable(list, stage) {
     <td>${esc(job.company)}</td>
     <td>${esc(job.customer || "—")}</td>
     <td>${esc(job.zoho || job.jobNo || "—")}</td>
-    <td>${esc(job.workflow?.validator || job.statusLabel)}${job.needsCheck ? ` <span class="pill warn" title="${esc(job.quoteCheck?.sentence || "Needs check")}">Needs check</span>` : ""}${job.quoteStatusLabel ? ` <span class="pill muted">${esc(job.quoteStatusLabel)}</span>` : ""}${job.workflow?.rep?.decision === "dispute" && job.workflow.rep.note ? ` <span class="caption">${esc(job.workflow.rep.note)}</span>` : ""}${job.math ? ` <span class="caption">List ${job.math.list == null ? esc(job.math.listNote || "not verified") : money.format(job.math.list)} · Charged ${money.format(job.math.charged || 0)}</span>` : ""}</td>
+    <td>${esc(job.workflow?.validator || job.statusLabel)}${job.issue ? ` <span class="pill warn">${esc(job.issue)}</span>` : ""}${job.quoteStatusLabel ? ` <span class="pill muted">${esc(job.quoteStatusLabel)}</span>` : ""}${job.workflow?.rep?.decision === "dispute" && job.workflow.rep.note ? ` <span class="caption">${esc(job.workflow.rep.note)}</span>` : ""}${job.math ? ` <span class="caption">List ${job.math.list == null ? esc(job.math.listNote || "not verified") : money.format(job.math.list)} · Charged ${money.format(job.math.charged || 0)}</span>` : ""}</td>
     <td>${esc(job.dateSold || "—")}</td>
     <td class="money">${money.format(job.commission || 0)}</td>
     <td><button type="button" data-accounting-job="${esc(job.id)}">Open</button></td>

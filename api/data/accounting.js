@@ -10,15 +10,17 @@ import {
   overlayEdit,
   payrollCsv,
   periodForDate,
+  listIssue,
   repDecision,
   workflowFor,
+  accountingStage,
 } from "../../src/accounting.js";
 import { isJennyName } from "../../src/approved-commissions.js";
 import { resolveCalculatorJob } from "../../src/quote-resolve.js";
 import { queryOf, readJson, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
 import { readAccountingEdits, readApprovals, readCommission, readQuoteMatches, storageMode, writeAccountingEdits, writeApprovals, writeQuoteMatches } from "../lib/store.js";
-import { recordSend, sendIsCurrent } from "../../src/approval.js";
+import { latestAdminMark, recordAdminMark, recordSend, sendIsCurrent } from "../../src/approval.js";
 import { rememberMatch } from "../../src/quote-resolve.js";
 
 async function loadStore() {
@@ -69,6 +71,7 @@ function presentJob(row, calculator, edits, approvals) {
       flags: job.flags,
       edit: edits.jobs?.[job.id],
       send,
+      adminMark: latestAdminMark(item, approvals),
     }),
   };
 }
@@ -141,6 +144,29 @@ async function save(req, viewer, loaded) {
   if (!row) return { status: 404, body: { error: "Unknown commission job." } };
   const calculator = await calculatorFor(row);
   const edits = { ...loaded.edits, jobs: { ...(loaded.edits.jobs || {}) } };
+  if (body.action === "admin-approved") {
+    const item = { company: row.company, jobNo: row.job_no || "", zoho: row.zoho || "", quote: row.zoho || row.job_no || "", rep: row.rep || "" };
+    const send = sendIsCurrent(item, loaded.approvals, edits.jobs[id]);
+    const response = repDecision(row, loaded.approvals);
+    const stage = accountingStage(row, { send, response, adminMark: latestAdminMark(item, loaded.approvals) });
+    if (stage !== "agreed") return { status: 400, body: { error: "Mark admin approved after the rep agrees." } };
+    const record = {
+      rep: row.rep || "",
+      company: row.company,
+      quote: row.zoho || row.job_no || "",
+      markedBy: viewer.name || "",
+      markedAt: new Date().toISOString(),
+      demo: loaded.demo === true || String(row.rep || "").trim().toLowerCase() === "jenny",
+    };
+    try {
+      await writeApprovals(recordAdminMark(loaded.approvals, record));
+    } catch (error) {
+      if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+      return { status: 502, body: { error: "The approval could not be saved." } };
+    }
+    const approvals = await readApprovals();
+    return { status: 200, body: { ok: true, demoView: Boolean(loaded.demo), job: presentJob(row, calculator, edits, approvals) } };
+  }
   if (body.action === "sent-to-rep") {
     if (row.admin_approved !== false) return { status: 400, body: { error: "Admin-approved jobs are already counted." } };
     const record = sendRecord(row, viewer, loaded.demo);
@@ -223,7 +249,8 @@ async function read(req, loaded) {
     job.jobNo = breakdown.jobNo || job.jobNo;
     job.quoteStatusLabel = breakdown.quoteStatusLabel || "";
     job.quoteCheck = breakdown.quoteCheck || null;
-    job.needsCheck = breakdown.quoteCheck?.state === "mismatch";
+    job.issue = listIssue(breakdown);
+    job.needsCheck = Boolean(job.issue);
     job.flags = [...new Set([...(job.flags || []), ...(breakdown.flags || [])])];
     job.math = {
       list: breakdown.amounts?.list ?? null,

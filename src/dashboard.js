@@ -754,6 +754,41 @@ async function refreshAccounting() {
   if (current) render(current);
 }
 
+async function markOpenedJobApproved(button) {
+  const quote = accounting.job?.header?.zoho || accounting.job?.jobNo || "Job";
+  try {
+    const response = await fetch(`/api/data/accounting?${accountingParams(new URLSearchParams())}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", ...(await clerkHeaders()) },
+      body: JSON.stringify({ job: accounting.jobId, action: "admin-approved" }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      accounting.error = body.error || "The approval could not be saved.";
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Mark admin approved";
+      }
+      if (current) render(current);
+      return;
+    }
+    accounting.error = "";
+    accounting.job = null;
+    accounting.jobId = "";
+    accounting.stage = "approved";
+    showApprovalToast(`${quote} marked admin approved`);
+    await refreshAccounting();
+  } catch {
+    accounting.error = "The approval could not be saved.";
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Mark admin approved";
+    }
+    if (current) render(current);
+  }
+}
+
 async function sendOpenedJob(button) {
   const quote = accounting.job?.header?.zoho || accounting.job?.jobNo || "Job";
   try {
@@ -912,6 +947,14 @@ function handleAccountingClick(event) {
   }
   if (action === "revert" && accounting.jobId) {
     void postAccounting({ job: accounting.jobId, revert: true });
+    return true;
+  }
+  if (action === "admin-approved" && accounting.jobId) {
+    const button = event.target.closest("[data-accounting-action]");
+    if (!button || button.disabled) return true;
+    button.disabled = true;
+    button.textContent = "Sending...";
+    void markOpenedJobApproved(button);
     return true;
   }
   if (action === "sent" && accounting.jobId) {

@@ -200,12 +200,13 @@ test("quote check explains a match and a mismatch without a list dollar tag", ()
     stage: "validate",
     list: {
       count: 1,
-      jobs: [{ id: "SWT:x", rep: "Dana", company: "SWT", customer: "Sample", zoho: "WT-01022", statusLabel: "Pending", commission: 1, needsCheck: true, quoteCheck: miss, workflow: { validator: "Validated" } }],
+      jobs: [{ id: "SWT:x", rep: "Dana", company: "SWT", customer: "Sample", zoho: "WT-01022", statusLabel: "Pending", commission: 1, issue: "Quote mismatch", quoteCheck: miss, workflow: { validator: "Validated" } }],
       stages: [{ id: "validate", label: "Validate & send to rep" }],
       stageCounts: { validate: 1 },
     },
   });
-  assert.match(html, /Needs check/);
+  assert.match(html, /Quote mismatch/);
+  assert.equal(html.includes("Needs check"), false);
   assert.match(html, />Open</);
   assert.equal(html.includes("Send to rep"), false);
   assert.equal(html.includes("Select all"), false);
@@ -216,6 +217,25 @@ test("quote check explains a match and a mismatch without a list dollar tag", ()
   assert.match(opened, /Sheet vs Zoho quote/);
   assert.match(opened, /higher than the Zoho quote/);
   assert.ok(opened.lastIndexOf(">Send to rep</button>") > opened.indexOf("Quote check"));
+});
+
+test("a demo quote uses the sheet job total for charged and list", () => {
+  const row = {
+    company: "SWT",
+    rep: "Jenny",
+    zoho: "WT-03729",
+    job_no: "WT-03729",
+    job_total: 2000000,
+    total_comm: 140000,
+    validated: true,
+  };
+  const job = demoCalculatorJob(row).job;
+  assert.equal(job.commissionableAmount, 20000);
+  assert.equal(job.quoteAmount, 20000);
+  assert.ok(job.listAmount > job.commissionableAmount);
+  const breakdown = baselineBreakdown(row, demoCalculatorJob(row));
+  assert.equal(breakdown.amounts.charged, 20000);
+  assert.equal(breakdown.priceVerdict.state, "undersold");
 });
 
 test("missing film and square footage stay visible on the breakdown", () => {

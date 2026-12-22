@@ -3,7 +3,7 @@
  * Edits stay in this module's override object. Nothing here writes to Zoho.
  */
 import { createHash } from "node:crypto";
-import { attachApprovalResponses, sendIsCurrent } from "./approval.js";
+import { attachApprovalResponses, latestAdminMark, sendIsCurrent } from "./approval.js";
 import { isJennyName } from "./approved-commissions.js";
 import { computeCommission } from "./commission.js";
 import { denverToday } from "./payouts.js";
@@ -871,8 +871,9 @@ function approvalItemFor(row) {
   };
 }
 
-export function accountingStage(row, { send = null, response = null } = {}) {
+export function accountingStage(row, { send = null, response = null, adminMark = null } = {}) {
   if (row?.admin_approved !== false) return "approved";
+  if (adminMark?.markedAt) return "approved";
   if (!send?.sentAt) return "validate";
   const responseAt = response?.at || "";
   if (response?.decision === "dispute" && responseAt >= send.sentAt) return "disputed";
@@ -880,20 +881,34 @@ export function accountingStage(row, { send = null, response = null } = {}) {
   return "waiting";
 }
 
-export function workflowFor(row, { response = null, flags = [], edit = null, send = null } = {}) {
+export function workflowFor(row, { response = null, flags = [], edit = null, send = null, adminMark = null } = {}) {
   const undersold = (flags || []).some((flag) => /undersold|10%/i.test(String(flag)));
   const sentAt = send?.sentAt || edit?.sentToRepAt || "";
   const currentResponse = response && sentAt && (response.at || "") >= sentAt ? response : null;
+  const zohoConfirmed = row?.admin_approved !== false;
+  const stage = accountingStage(row, { send: sentAt ? { sentAt } : null, response: currentResponse, adminMark });
   return {
     validator: row?.validated ? "Validated" : "Not validated",
     mikeEmail: undersold ? "not_sent" : "not_needed",
     sentToRepAt: sentAt,
     sentBy: send?.sentBy || "",
-    stage: accountingStage(row, { send: sentAt ? { sentAt } : null, response: currentResponse }),
+    stage,
     rep: currentResponse ? { decision: currentResponse.decision, at: currentResponse.at || "", note: currentResponse.note || "" } : null,
-    adminApproved: row?.admin_approved !== false,
+    adminApproved: zohoConfirmed,
+    adminMarkedAt: adminMark?.markedAt || "",
+    adminMarkedBy: adminMark?.markedBy || "",
+    zohoReminder: stage === "approved" ? (zohoConfirmed ? "Confirmed in Zoho sheet" : "Check Admin Approved in the Zoho sheet") : "",
     zeroCommission: (Number(row?.total_comm) || 0) === 0,
   };
+}
+
+export function listIssue(breakdown) {
+  if (breakdown?.quoteCheck?.state === "mismatch") return "Quote mismatch";
+  const state = breakdown?.priceVerdict?.state;
+  if (state === "no_list") return "No list price";
+  if (state === "undersold" || state === "floor") return "Undersold";
+  if (state === "oversold") return "Oversold";
+  return "";
 }
 
 export function listJobs(store, filters = {}, approvals = null, edits = null) {
@@ -906,7 +921,8 @@ export function listJobs(store, filters = {}, approvals = null, edits = null) {
     const edit = edits?.jobs?.[id] || null;
     const send = sendIsCurrent(item, approvals, edit);
     const response = repDecision(row, approvals);
-    const workflow = workflowFor(row, { response, flags: row.validated ? [] : ["Needs review"], edit, send });
+    const adminMark = latestAdminMark(item, approvals);
+    const workflow = workflowFor(row, { response, flags: row.validated ? [] : ["Needs review"], edit, send, adminMark });
     return {
       id,
       company: row.company,

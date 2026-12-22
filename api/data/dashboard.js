@@ -97,8 +97,21 @@ function mathRepName(session, query, snapshot, commissionStore) {
 }
 
 async function attachApprovals(result, session, commissionStore, query, snapshot) {
-  const commission = result?.body?.commission;
+  let commission = result?.body?.commission;
   if (!commission || commission.status !== "ready") return result;
+  if (session?.role === "rep" && isJennyName(session.rep)) {
+    let marks = [];
+    try {
+      const storedMarks = await readApprovals();
+      marks = Array.isArray(storedMarks?.adminMarks) ? storedMarks.adminMarks : [];
+    } catch {
+      marks = [];
+    }
+    if (marks.length) {
+      commission = commissionView(commissionStore, session.rep, { approval: "demo", demoApproved: marks });
+      result.body.commission = commission;
+    }
+  }
   const rep = mathRepName(session, query, snapshot, commissionStore);
   const rows = rep ? rowsForRep(commissionStore, rep) : [];
   let matches = null;
