@@ -3,7 +3,7 @@
  * Change this one timestamp to move the start. America/Denver midnight on Jan 1, 2027 is UTC-7.
  */
 export const APPROVAL_PROCESS_START = "2027-01-01T00:00:00-07:00";
-/** Commission and accounting views stay hidden for reps and accounting-only users until this instant. Admins can see them now. */
+/** Commission views stay hidden for individual reps until this instant. Admins and accounting-only users can see accounting now. */
 export const COMMISSION_VIEW_START = APPROVAL_PROCESS_START;
 
 function started(startAt, now) {
@@ -25,10 +25,10 @@ function jennyViewer(viewer) {
   return names.some((name) => String(name || "").trim().toLowerCase() === "jenny");
 }
 
-/** Admins, including Jenny, can open commission and accounting views. Other reps and accounting-only users wait until COMMISSION_VIEW_START. */
+/** Admins, accounting-only users, and Jenny can open commission and accounting views. Other reps wait until COMMISSION_VIEW_START. */
 export function commissionViewAllowed(viewer, now = new Date()) {
   if (commissionViewOpen(now)) return true;
-  if (viewer?.role === "admin") return true;
+  if (viewer?.role === "admin" || viewer?.role === "accounting") return true;
   return jennyViewer(viewer);
 }
 

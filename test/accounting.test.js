@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { handle as accountingApi } from "../api/data/accounting.js";
+import { handle as dashboard } from "../api/data/dashboard.js";
+import { handle as approvalApi } from "../api/data/approval.js";
 import { setCalculatorFetchForTests } from "../src/swt-calculator.js";
 import { lookupClerkUser, setClerkDepsForTests } from "../api/lib/clerk.js";
 import { resetMemoryStore, writeCommission } from "../api/lib/store.js";
@@ -387,7 +389,35 @@ test("accounting API is closed to reps and open to accounting", async () => {
   const rep = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer ada" }, query: {} });
   assert.equal(rep.status, 403);
   const books = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer books" }, query: {} });
-  assert.equal(books.status, 403);
+  assert.equal(books.status, 200);
+  assert.equal(books.body.approvalProcess, false);
+  assert.equal(books.body.jobs[0].demo, true);
+  const booksPayroll = await accountingApi({
+    method: "GET",
+    url: "/api/data/accounting?tab=payroll",
+    headers: { authorization: "Bearer books" },
+    query: { tab: "payroll" },
+  });
+  assert.equal(booksPayroll.status, 200);
+  assert.equal(booksPayroll.body.tab, "payroll");
+  assert.ok(booksPayroll.body.payroll);
+  const booksCsv = await accountingApi({
+    method: "GET",
+    url: "/api/data/accounting?tab=payroll&format=csv",
+    headers: { authorization: "Bearer books" },
+    query: { tab: "payroll", format: "csv" },
+  });
+  assert.equal(booksCsv.status, 200);
+  assert.match(booksCsv.body.filename, /^payroll-/);
+  assert.equal(typeof booksCsv.body.csv, "string");
+  const booksDash = await dashboard({ method: "GET", url: "/api/data/dashboard", headers: { authorization: "Bearer books" } });
+  assert.equal(booksDash.status, 200);
+  assert.equal(booksDash.body.role, "accounting");
+  assert.equal(booksDash.body.accountingOnly, true);
+  assert.equal(booksDash.body.commission.status, "hidden");
+  const repDash = await dashboard({ method: "GET", url: "/api/data/dashboard?company=SWT", headers: { authorization: "Bearer ada" } });
+  assert.equal(repDash.status, 200);
+  assert.equal(repDash.body.commission.status, "hidden");
   const adminOpen = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer admin" }, query: {} });
   assert.equal(adminOpen.status, 200);
   assert.equal(adminOpen.body.jobs[0].demo, true);
@@ -399,6 +429,27 @@ test("accounting API is closed to reps and open to accounting", async () => {
     body: { job: adminOpen.body.jobs[0].id, action: "sent-to-rep" },
   });
   assert.equal(pausedSend.status, 403);
+  const booksSend = await accountingApi({
+    method: "POST",
+    url: "/api/data/accounting",
+    headers: { authorization: "Bearer books" },
+    body: { job: books.body.jobs[0].id, action: "sent-to-rep" },
+  });
+  assert.equal(booksSend.status, 403);
+  const booksMark = await accountingApi({
+    method: "POST",
+    url: "/api/data/accounting",
+    headers: { authorization: "Bearer books" },
+    body: { job: books.body.jobs[0].id, action: "admin-approved" },
+  });
+  assert.equal(booksMark.status, 403);
+  const booksAgree = await approvalApi({
+    method: "POST",
+    url: "/api/data/approval",
+    headers: { authorization: "Bearer books" },
+    body: { decision: "agree", company: "SWT", quote: "WT-01000" },
+  });
+  assert.equal(booksAgree.status, 403);
   setClerkDepsForTests(null);
   resetMemoryStore();
   for (const [key, value] of Object.entries({
