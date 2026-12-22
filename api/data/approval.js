@@ -68,7 +68,7 @@ export async function handle(req) {
   const queue = commissionView(store, JENNY_REP, { approval: "demo" }).approval?.items || [];
   const item = findQueueItem(queue, body);
   if (!item) return { status: 404, body: { error: "That commission is not waiting for your approval." } };
-  const prepared = prepareApprovalRecord(item, { decision: body.decision, note: body.note, at: now });
+  const prepared = prepareApprovalRecord(item, { decision: body.decision, note: body.note, at: now, rep: viewer.name });
   if (prepared.error) return { status: 400, body: { error: prepared.error } };
 
   let existing = null;

@@ -153,6 +153,7 @@ Sales, commissions, and history each live in one object in the R2 bucket `swt-re
 | `sgc/sales-snapshot.json` | Current SWT, SSG, and SHI snapshot |
 | `sgc/commission.json` | Commission rows |
 | `sgc/accounting-edits.json` | Accounting edits. Not written back to Zoho or the commission upload |
+| `sgc/quote-matches.json` | Confident sheet-row to Zoho quote matches. Runtime cache only |
 | `sgc/sales-history-swt.json` | SWT years through 2024 |
 | `sgc/sales-history-ssg.json` | SSG years through 2024 |
 | `sgc/sales-history-shi.json` | SHI years through 2024 |

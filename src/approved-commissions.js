@@ -757,6 +757,8 @@ function approvalItem(row) {
     client: hideKatie(row.client || ""),
     sale: dollars(row.job_total),
     commission: dollars(row.total_comm),
+    firstCommission: dollars(row.first_commission),
+    secondCommission: dollars(row.second_commission),
     breakdown,
   };
 }

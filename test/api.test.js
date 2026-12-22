@@ -561,14 +561,17 @@ test("demo agree and dispute persist, and a real rep queue stays empty", async (
     url: "/api/data/dashboard?company=SWT&view=demo",
   });
   assert.equal(again.body.commission.approval.items.some((item) => item.jobNo === "D-2"), false);
-  assert.equal(again.body.commission.approval.agreed.some((item) => item.jobNo === "D-2"), true);
-  const disputed = again.body.commission.approval.items.find((item) => item.jobNo === "D-3");
-  assert.equal(disputed.response.decision, "dispute");
-  assert.equal(disputed.response.note, "Rate is off");
+  assert.equal(again.body.commission.approval.answered.some((item) => item.jobNo === "D-2"), true);
+  assert.equal(again.body.commission.approval.items.some((item) => item.jobNo === "D-3"), false);
+  assert.equal(again.body.commission.approval.answered.some((item) => item.jobNo === "D-3"), true);
   assert.equal(again.body.commission.totals.approved, 30);
   const books = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: as("lead"), query: {} });
   const agreedJob = books.body.jobs.find((job) => job.jobNo === "D-2" || job.zoho === "Z-2");
   assert.equal(agreedJob.workflow.rep.decision, "agree");
+  const disputedJob = books.body.jobs.find((job) => job.jobNo === "D-3" || job.zoho === "Z-3");
+  assert.equal(disputedJob.workflow.rep.decision, "dispute");
+  assert.equal(disputedJob.workflow.rep.note, "Rate is off");
+  assert.ok(disputedJob.workflow.rep.at);
   assert.equal(again.body.kpis.sales, 100);
   const stored = await readApprovals();
   assert.equal(stored.responses.length, 2);
@@ -589,6 +592,7 @@ test("demo agree and dispute persist, and a real rep queue stays empty", async (
     url: "/api/data/dashboard?company=SWT&view=demo",
   });
   assert.equal(cleared.body.commission.approval.items.some((item) => item.jobNo === "D-2"), true);
+  assert.equal(cleared.body.commission.approval.items.some((item) => item.jobNo === "D-3"), true);
   assert.equal(cleared.body.commission.approval.items.every((item) => !item.response), true);
   assert.equal((await readApprovals()).responses.length, 0);
 
@@ -618,7 +622,7 @@ test("demo approve cards carry fake film lines and a real rep queue stays closed
   const item = demo.body.commission.approval.items.find((entry) => entry.quote === "WT-03725");
   assert.equal(item.math.lines[0].film, "Prestige 70");
   assert.equal(item.math.lines[0].room, "Office");
-  assert.equal(item.math.bulkDiscount, -52.1);
+  assert.equal(item.math.commission, 9);
   assert.equal(item.math.tierRule.includes("rate"), true);
   assert.equal(demo.body.commission.totals.approved, 0);
   assert.equal(JSON.stringify(demo.body).includes("SWT_COMMISSION"), false);

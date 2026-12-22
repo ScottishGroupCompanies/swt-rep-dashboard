@@ -20,6 +20,7 @@ import {
 } from "../src/accounting.js";
 import { mergeCommissionSnapshots, prepareCommissionSnapshot } from "../src/approved-commissions.js";
 import { demoCalculatorJob } from "../src/demo-lines.js";
+import { clearQuoteResolveCache } from "../src/quote-resolve.js";
 import { renderAccountingPage, showAccountingNav } from "../src/accounting-page.js";
 
 process.env.DATA_STORE = "memory";
@@ -478,7 +479,7 @@ test("Jenny's demo view keeps the accounting tab and opens only her demo rows", 
   assert.equal(opened.body.job.calculator.status, "demo");
   assert.equal(opened.body.job.lines[0].film, "Prestige 70");
   assert.equal(opened.body.job.lines[0].room, "Office");
-  assert.equal(opened.body.job.lines.some((line) => line.film === "Bulk discount"), true);
+  assert.equal(opened.body.job.amounts.commission, 0);
   const rep = await accountingApi({ method: "GET", url: "/api/data/accounting?view=demo", headers: { authorization: "Bearer ada" }, query: { view: "demo" } });
   assert.equal(rep.status, 403);
   const page = renderAccountingPage({
@@ -573,6 +574,7 @@ beforeEach(() => {
 afterEach(() => {
   setClerkDepsForTests(null);
   setCalculatorFetchForTests(null);
+  clearQuoteResolveCache();
   delete process.env.SWT_COMMISSION_API_KEY;
   resetMemoryStore();
 });

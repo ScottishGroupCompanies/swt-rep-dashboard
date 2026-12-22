@@ -19,6 +19,44 @@ export function calculatorConfig() {
   return { key, base, configured: Boolean(key) };
 }
 
+async function calculatorGet(path, deps = {}) {
+  const config = deps.config || calculatorConfig();
+  if (!config.configured) return { status: "missing_key", body: null };
+  const fetchImpl = deps.fetch || fetchForTests || fetch;
+  let response;
+  try {
+    response = await fetchImpl(`${config.base}${path}`, {
+      headers: {
+        Authorization: `Bearer ${config.key}`,
+        Accept: "application/json",
+      },
+    });
+  } catch {
+    return { status: "error", body: null };
+  }
+  if (response.status === 401 || response.status === 403) return { status: "unauthorized", body: null };
+  if (response.status === 404) return { status: "not_found", body: null };
+  if (!response.ok) return { status: "error", body: null };
+  try {
+    return { status: "ok", body: await response.json() };
+  } catch {
+    return { status: "error", body: null };
+  }
+}
+
+export async function fetchCalculatorJobs(filters = {}, deps = {}) {
+  const params = new URLSearchParams();
+  if (filters.rep) params.set("rep", String(filters.rep));
+  if (filters.q) params.set("q", String(filters.q));
+  if (filters.from) params.set("from", String(filters.from));
+  if (filters.to) params.set("to", String(filters.to));
+  const query = params.toString();
+  const result = await calculatorGet(`/api/v1/jobs${query ? `?${query}` : ""}`, deps);
+  if (result.status !== "ok") return { status: result.status, jobs: [], fetchedAt: null };
+  const jobs = Array.isArray(result.body?.jobs) ? result.body.jobs : [];
+  return { status: "ok", jobs, fetchedAt: result.body?.fetchedAt || null, truncated: result.body?.truncated === true };
+}
+
 export async function fetchCalculatorJob(quote, deps = {}) {
   const quoteText = String(quote || "").trim();
   if (!quoteText) return { status: "not_found", quote: "", job: null };

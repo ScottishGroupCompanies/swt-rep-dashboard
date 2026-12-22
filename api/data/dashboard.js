@@ -1,4 +1,4 @@
-import { attachApprovalResponses, splitAgreedApprovals } from "../../src/approval.js";
+import { attachApprovalResponses, splitAnsweredApprovals } from "../../src/approval.js";
 import { commissionView, isJennyName, rowsForRep } from "../../src/approved-commissions.js";
 import { attachApprovalMath, attachCommissionMath } from "../../src/commission-math.js";
 import { COMPANIES, companyLabel } from "../../src/reps.js";
@@ -6,7 +6,7 @@ import { mergeSales } from "../../src/sales.js";
 import { buildDashboard, fullNameForKey } from "../../src/view.js";
 import { queryOf, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
-import { readApprovals, readCommission, readHistoryAll, readSnapshot } from "../lib/store.js";
+import { readApprovals, readCommission, readHistoryAll, readQuoteMatches, readSnapshot, writeQuoteMatches } from "../lib/store.js";
 
 function emptySnapshot() {
   return {
@@ -100,18 +100,38 @@ async function attachApprovals(result, session, commissionStore, query, snapshot
   if (!commission || commission.status !== "ready") return result;
   const rep = mathRepName(session, query, snapshot, commissionStore);
   const rows = rep ? rowsForRep(commissionStore, rep) : [];
-  if (rep && commission.scope !== "all") await attachCommissionMath(commission, rows);
+  let matches = null;
+  try {
+    matches = await readQuoteMatches();
+  } catch {
+    matches = null;
+  }
+  const before = JSON.stringify(matches?.matches || {});
+  if (rep && commission.scope !== "all") {
+    const attached = await attachCommissionMath(commission, rows, matches);
+    matches = attached.store;
+  }
   const approval = commission.approval;
-  if (!approval?.open || !Array.isArray(approval.items) || !approval.items.length) return result;
+  if (!approval?.open || !Array.isArray(approval.items) || !approval.items.length) {
+    if (JSON.stringify(matches?.matches || {}) !== before) {
+      try { await writeQuoteMatches(matches); } catch { /* The dashboard still opens if the match cache cannot be saved. */ }
+    }
+    return result;
+  }
   let stored = null;
   try {
     stored = await readApprovals();
   } catch {
     stored = null;
   }
-  const split = splitAgreedApprovals(await attachApprovalMath(attachApprovalResponses(approval.items, stored), rows, rep));
+  const approvedMath = await attachApprovalMath(attachApprovalResponses(approval.items, stored), rows, rep, matches);
+  matches = approvedMath.store;
+  if (JSON.stringify(matches?.matches || {}) !== before) {
+    try { await writeQuoteMatches(matches); } catch { /* The dashboard still opens if the match cache cannot be saved. */ }
+  }
+  const split = splitAnsweredApprovals(approvedMath.items);
   approval.items = split.waiting;
-  approval.agreed = split.agreed.map((item) => ({
+  approval.answered = split.answered.map((item) => ({
     company: item.company,
     jobNo: item.jobNo || "",
     quote: item.quote || "",

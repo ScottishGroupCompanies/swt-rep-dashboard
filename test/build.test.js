@@ -8,13 +8,14 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.equal(result.status, 0, result.stderr || result.stdout);
 
   const names = await readdir(new URL("../public/", import.meta.url));
-  assert.deepEqual(names.sort(), ["accounting-page.js", "commission-months.js", "commission-page.js", "compare.js", "dashboard.js", "favicon.svg", "index.html", "months.js", "payouts.js", "rep-compare.js"]);
+  assert.deepEqual(names.sort(), ["accounting-page.js", "approval-client.js", "commission-months.js", "commission-page.js", "compare.js", "dashboard.js", "favicon.svg", "index.html", "months.js", "payouts.js", "rep-compare.js"]);
 
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const client = await readFile(new URL("../public/dashboard.js", import.meta.url), "utf8");
   const commissions = await readFile(new URL("../public/commission-page.js", import.meta.url), "utf8");
+  const approvalClient = await readFile(new URL("../public/approval-client.js", import.meta.url), "utf8");
   const favicon = await readFile(new URL("../public/favicon.svg", import.meta.url), "utf8");
-  const published = `${html}\n${client}\n${commissions}`;
+  const published = `${html}\n${client}\n${commissions}\n${approvalClient}`;
   assert.match(html, /SCOTTISH/);
   assert.match(html, /GROUP COMPANIES/);
   assert.equal(html.includes('id="name"'), false);
@@ -24,7 +25,10 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.match(favicon, /#1B2A4A/);
   assert.match(commissions, /No admin-approved commissions yet/);
   assert.match(commissions, /Pending admin approval/);
-  assert.match(commissions, /Nothing waiting for your approval/);
+  assert.match(commissions, /You're all caught up/);
+  assert.match(commissions, /Add note/);
+  assert.match(approvalClient, /Sending\.\.\./);
+  assert.match(client, /sent to accounting/);
   assert.match(commissions, /data-approval-decision="agree"/);
   assert.match(commissions, /data-approval-decision="dispute"/);
   assert.match(commissions, /Reset demo/);

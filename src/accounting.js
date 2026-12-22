@@ -7,7 +7,6 @@ import { attachApprovalResponses } from "./approval.js";
 import { isJennyName } from "./approved-commissions.js";
 import { computeCommission } from "./commission.js";
 import { denverToday } from "./payouts.js";
-import { demoCalculatorJob } from "./demo-lines.js";
 
 export const PERIOD_ANCHOR = "2026-09-21";
 const PERIOD_DAYS = 14;
@@ -269,6 +268,10 @@ function lineFlags(film) {
   if (film?.french) flags.push("French panes");
   if (film?.cBond) flags.push("C-Bond");
   if (film?.lump) flags.push("Lump sum");
+  if (!film?.lump && !film?.removal && !film?.cBond && !film?.french && !String(film?.film || film?.catalogProduct || "").trim()) {
+    flags.push("Film is missing");
+  }
+  if (!film?.lump && (film?.sf == null || film?.sf === "")) flags.push("Square footage is missing");
   return flags.join(", ");
 }
 
@@ -418,16 +421,24 @@ export function baselineBreakdown(row, calculator) {
   if (job) {
     if (job.listAmount != null) amounts.list = round2(job.listAmount);
     if (job.commissionableAmount != null) amounts.charged = round2(job.commissionableAmount);
+    const feeLine = (job.excludedLines || []).find((line) => /fee/i.test(`${line.reason || ""} ${line.name || ""}`));
+    if (feeLine?.amount != null) amounts.fee = round2(feeLine.amount);
     if (job.quoteAmount != null) amounts.totalCost = round2(job.quoteAmount);
+    if (amounts.fee != null && amounts.totalCost != null) amounts.subtotal = round2(amounts.totalCost - amounts.fee);
+    else if (amounts.charged != null) amounts.subtotal = round2(amounts.charged);
     amounts.managerApproved = job.managerApproved === true;
     amounts.paidByCard = job.paidByCreditCard === true;
     if (job.rate != null && company === "SWT") amounts.rate = Number(job.rate);
+    if (job.commission != null && company === "SWT") amounts.commission = round2(job.commission);
   }
   const calculatorStatus = calculator?.status || (company === "SWT" ? "missing" : "ssg");
   const kept = [];
   if (job?.commissionableAmount != null) kept.push("amounts.charged");
   if (job?.listAmount != null) kept.push("amounts.list");
   if (job?.quoteAmount != null) kept.push("amounts.totalCost");
+  if (job && amounts.fee != null) kept.push("amounts.fee");
+  if (job && amounts.subtotal != null) kept.push("amounts.subtotal");
+  if (job?.commission != null && company === "SWT") kept.push("amounts.commission");
   if (!job && (company !== "SWT" || rate == null)) kept.push("amounts.commission");
   const draft = priceBreakdown({
     company,
@@ -438,6 +449,7 @@ export function baselineBreakdown(row, calculator) {
     validated: Boolean(row.validated),
     calculatorStatus,
   });
+  if (quoteStatusLabel(job?.status)) draft.amounts.commission = 0;
   return {
     id: accountingJobId(row),
     company,
@@ -445,9 +457,13 @@ export function baselineBreakdown(row, calculator) {
     demo,
     demoLabel: demo ? "Demo" : "",
     year: row.year || "",
-    jobNo: row.job_no || "",
+    jobNo: quoteNumberFor(row, job) || row.job_no || "",
     status: row.admin_approved === false ? "pending" : "approved",
     statusLabel: row.admin_approved === false ? "Pending admin approval" : "Admin approved",
+    quoteStatus: job?.status || "",
+    quoteStatusLabel: quoteStatusLabel(job?.status),
+    listNote: listNoteFor(job, draft.lines || lines),
+    mismatches: quoteMismatches(row, job, draft.amounts),
     dateSold: row.date_sold || "",
     validated: Boolean(row.validated),
     validatorNote: row.validator_note || "",
@@ -473,12 +489,54 @@ export function baselineBreakdown(row, calculator) {
   };
 }
 
+function quoteNumberFor(row, job) {
+  const quote = String(job?.quoteNumber || job?.estimateNumber || "").toUpperCase().match(/WT-\d+/);
+  return quote ? quote[0] : "";
+}
+
+export function quoteStatusLabel(status) {
+  const value = String(status || "").trim().toLowerCase();
+  if (value === "sent") return "Quote not accepted yet";
+  if (value === "declined") return "Declined";
+  return "";
+}
+
+function listNoteFor(job, lines) {
+  if (!job || job.listAmount != null) return "";
+  const reasons = [];
+  for (const line of lines || []) {
+    if (String(line.flags || "").includes("Film is missing") || !String(line.film || "").trim()) reasons.push("film is missing or not on the catalog");
+    if (String(line.flags || "").includes("Square footage is missing") || line.sqft === "" || line.sqft == null) {
+      if (!String(line.flags || "").includes("Lump sum")) reasons.push("square footage is missing");
+    }
+    if (String(line.flags || "").includes("Lump sum")) reasons.push("a lump-sum line has no catalog square footage");
+  }
+  const unique = [...new Set(reasons)];
+  return unique.length ? `List not verified: ${unique.join("; ")}.` : "List not verified: the calculator could not compute a list price.";
+}
+
+function quoteMismatches(row, job, amounts) {
+  if (!job) return [];
+  const notes = [];
+  const sheetSale = dollars(row.job_total);
+  const quoteSale = job.quoteAmount != null ? round2(job.quoteAmount) : amounts?.charged;
+  if (quoteSale != null && Math.abs(sheetSale - quoteSale) > 0.01 && (job.commissionableAmount == null || Math.abs(sheetSale - round2(job.commissionableAmount)) > 0.01)) {
+    notes.push(`Sheet total $${sheetSale.toFixed(2)} vs quote $${Number(quoteSale).toFixed(2)}`);
+  }
+  const sheetComm = dollars(row.total_comm);
+  const quoteComm = amounts?.commission;
+  if (quoteComm != null && Math.abs(sheetComm - Number(quoteComm)) > 0.01) {
+    notes.push(`Sheet commission $${sheetComm.toFixed(2)} vs quote $${Number(quoteComm).toFixed(2)}`);
+  }
+  return notes;
+}
+
 function calculatorMessage(company, status) {
   if (company !== "SWT") return "SSG has no commission calculator. These are the commission sheet numbers.";
   if (status === "ok") return "Line items and list prices are from the SWT commission calculator.";
   if (status === "demo") return "Demo line items. These quotes are not Zoho estimates, so the sheet uses the demo film lines.";
   if (status === "missing_key") return "SWT line items need SWT_COMMISSION_API_KEY on the Pages project. Sheet sale and commission are shown until then.";
-  if (status === "not_found") return "This quote is not in the SWT commission calculator snapshot. Sheet sale and commission are shown.";
+  if (status === "not_found" || status === "unmatched") return "No matching quote found.";
   if (status === "unauthorized") return "The SWT commission calculator refused the API key. Sheet sale and commission are shown.";
   if (status === "error") return "The SWT commission calculator could not be read. Sheet sale and commission are shown.";
   return "Sheet sale and commission are shown.";
@@ -521,17 +579,17 @@ export function priceBreakdown(draft) {
   const rate = amounts.rate == null || amounts.rate === "" ? null : Number(amounts.rate);
   amounts.rate = rate != null && Number.isFinite(rate) ? rate : null;
   let math = null;
-  if (draft.company === "SWT" && amounts.rate != null && !touched.has("amounts.commission")) {
+  if (draft.company === "SWT" && amounts.rate != null) {
     const list = amounts.list == null || amounts.list === "" ? null : Number(amounts.list);
     math = computeCommission(amounts.rate, Number(amounts.charged), list, {
       managerApproved: amounts.managerApproved === true,
       paidByCard: amounts.paidByCard === true,
     });
-    amounts.commission = math.commission;
-    amounts.difference = math.difference;
+    if (!touched.has("amounts.commission")) amounts.commission = math.commission;
     amounts.commissionOnSale = round2(amounts.rate * num(amounts.charged));
-    const onList = list == null ? null : round2(amounts.rate * list);
-    amounts.commissionOverUnder = onList == null || math.commission == null ? null : round2(math.commission - onList);
+    amounts.difference = list == null ? null : round2(list - num(amounts.charged));
+    amounts.differencePercent = list ? round2(((num(amounts.charged) - list) / list) * 100) : null;
+    amounts.commissionOverUnder = amounts.commission == null ? null : round2(Number(amounts.commission) - amounts.commissionOnSale);
   } else if (draft.company !== "SWT" && amounts.rate != null && !touched.has("amounts.commission")) {
     amounts.commission = round2(amounts.rate * num(amounts.charged));
     amounts.commissionOnSale = amounts.commission;
@@ -544,6 +602,8 @@ export function priceBreakdown(draft) {
     validated: draft.validated,
     calculatorStatus: lines.length ? "ok" : draft.calculatorStatus,
   });
+  if ((lines || []).some((line) => /Lump sum/i.test(line.flags || "")) && !flags.includes("Needs review")) flags.push("Needs review");
+  if (draft.company === "SWT" && (amounts.list == null || amounts.list === "") && !flags.includes("List not verified")) flags.push("List not verified");
   return {
     ...draft,
     header: draft.header,
@@ -716,7 +776,7 @@ export function listJobs(store, filters = {}, approvals = null) {
       statusLabel: row.admin_approved === false ? "Pending admin approval" : "Admin approved",
       commission: dollars(row.total_comm),
       sale: dollars(row.job_total),
-      flags: row.validated ? [] : ["Needs review"],
+      flags: [...(row.validated ? [] : ["Needs review"]), ...(row.quoteFlags || [])],
       workflow: workflowFor(row, { response: repDecision(row, approvals), flags: row.validated ? [] : ["Needs review"] }),
     })),
     reps: reps.map((rep) => ({ rep, demo: isJennyName(rep), label: isJennyName(rep) ? `${rep} (demo)` : rep })),

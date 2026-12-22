@@ -180,14 +180,20 @@ function breakdown(job, state = {}) {
       ${amountRow("Deposit", "amounts.deposit", amounts.deposit, fields)}
       ${amountRow("Balance Due", "amounts.balanceDue", amounts.balanceDue, fields)}
       ${amountRow("Charged to Client", "amounts.charged", amounts.charged, fields)}
-      ${amountRow("Difference (list vs charged)", "amounts.difference", amounts.difference, fields)}
+      ${amounts.difference == null
+        ? `<div class="sheet-total"><span>Difference (list vs charged)</span><span>${esc(job.listNote || "List not verified")}</span></div>`
+        : `${amountRow("Difference (list vs charged)", "amounts.difference", amounts.difference, fields)}<p class="caption">${esc(amounts.differencePercent == null ? "" : `${amounts.differencePercent}%`)}</p>`}
       <div class="sheet-total"><span>Rate% Commission on Sale</span><input class="sheet-input${edited(fields, "amounts.rate")}" data-path="amounts.rate" data-rate="percent" type="number" step="0.01" value="${esc(ratePercent)}" /></div>
       ${amountRow("Commission Over/Under", "amounts.commissionOverUnder", amounts.commissionOverUnder, fields)}
       ${amountRow("Total Commission", "amounts.commission", amounts.commission, fields)}
-      <div class="sheet-total"><span>List</span>${moneyInput("amounts.list", amounts.list, fields)}</div>
+      ${amounts.list == null
+        ? `<div class="sheet-total"><span>List</span><span>${esc(job.listNote || "List not verified")}</span></div>`
+        : `<div class="sheet-total"><span>List</span>${moneyInput("amounts.list", amounts.list, fields)}</div>`}
       <label class="sheet-check${edited(fields, "amounts.managerApproved")}"><input data-path="amounts.managerApproved" type="checkbox" ${amounts.managerApproved ? "checked" : ""} /> Manager approved in writing</label>
       <label class="sheet-check${edited(fields, "amounts.paidByCard")}"><input data-path="amounts.paidByCard" type="checkbox" ${amounts.paidByCard ? "checked" : ""} /> Paid by card</label>
     </div>
+    ${job.quoteStatusLabel ? `<p class="notice">${esc(job.quoteStatusLabel)}. No commission until the quote is accepted or invoiced.</p>` : ""}
+    ${(job.mismatches || []).map((note) => `<p class="notice">${esc(note)}</p>`).join("")}
     <p class="caption">Sheet sale ${money.format(job.sheetSale || 0)} · Sheet commission ${money.format(job.sheetCommission || 0)}</p>
   </article>`;
 }
@@ -246,7 +252,7 @@ function jobTable(list) {
     <td>${esc(job.company)}</td>
     <td>${esc(job.customer || "—")}</td>
     <td>${esc(job.zoho || job.jobNo || "—")}</td>
-    <td>${esc(job.statusLabel)}${job.workflow?.rep?.decision === "agree" ? ` <span class="pill ok">Rep agreed</span>` : ""}${job.workflow?.rep?.decision === "dispute" ? ` <span class="pill danger">Rep disputed</span>` : ""}</td>
+    <td>${esc(job.statusLabel)}${job.quoteStatusLabel ? ` <span class="pill warn">${esc(job.quoteStatusLabel)}</span>` : ""}${job.workflow?.rep?.decision === "agree" ? ` <span class="pill ok">Rep agreed</span>` : ""}${job.workflow?.rep?.decision === "dispute" ? ` <span class="pill danger">Rep disputed</span>` : ""}${(job.mismatches || []).map((note) => ` <span class="pill danger">${esc(note)}</span>`).join("")}</td>
     <td>${esc(job.dateSold || "—")}</td>
     <td class="money">${money.format(job.commission || 0)}</td>
     <td><button type="button" data-accounting-job="${esc(job.id)}">Open</button></td>

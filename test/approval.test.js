@@ -10,7 +10,7 @@ import {
   splitAgreedApprovals,
 } from "../src/approval.js";
 import { commissionView, prepareCommissionSnapshot } from "../src/approved-commissions.js";
-import { omitQueuedPending, renderApprovalSection, renderCommissionMath } from "../src/commission-page.js";
+import { approvalCommissionLines, approvalPageAfterRemoval, omitQueuedPending, renderApprovalSection, renderCommissionMath } from "../src/commission-page.js";
 import { mathFromCalculator, sheetMath } from "../src/commission-math.js";
 import { demoCalculatorJob } from "../src/demo-lines.js";
 
@@ -137,8 +137,9 @@ test("the approve card shows the quote, the math, and the saved response", () =>
   assert.match(html, /Z-9/);
   assert.match(html, /Sale amount/);
   assert.match(html, /\$100\.00/);
-  assert.match(html, /Commission/);
-  assert.match(html, /Over \/ under/);
+  assert.match(html, /Total commission/);
+  assert.match(html, /Add note/);
+  assert.equal(html.includes("Over / under"), false);
   const lined = renderApprovalSection({
     open: true,
     items: [{
@@ -170,8 +171,9 @@ test("the approve card shows the quote, the math, and the saved response", () =>
   });
   assert.match(lined, /Show math/);
   assert.match(lined, /Prestige 70/);
-  assert.match(lined, /Charged \(pre-fee\)/);
-  assert.match(lined, /List with bulk discount/);
+  assert.match(lined, /Charged to Client/);
+  assert.match(lined, /<dt>List<\/dt>/);
+  assert.match(lined, /Difference \(list vs charged\)/);
   assert.equal(lined.includes("data-path"), false);
   const paged = renderApprovalSection({
     open: true,
@@ -185,16 +187,32 @@ test("the approve card shows the quote, the math, and the saved response", () =>
       breakdown: [],
     })),
   }, { page: 1 });
-  assert.match(paged, /3–3 of 3/);
+  assert.equal(paged.includes("Previous"), false);
+  assert.match(paged, /D-1/);
   assert.match(paged, /D-3/);
-  assert.equal(paged.includes("D-1"), false);
+  const wide = renderApprovalSection({
+    open: true,
+    items: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+      id: `SWT:D-${n}`,
+      company: "SWT",
+      quote: `D-${n}`,
+      jobNo: `D-${n}`,
+      sale: 10,
+      commission: 1,
+      breakdown: [],
+    })),
+  }, { page: 1 });
+  assert.match(wide, /7–7 of 7/);
+  assert.match(wide, /D-7/);
+  assert.equal(wide.includes(">D-1<"), false);
+  assert.equal(approvalPageAfterRemoval(1, 6), 0);
+  assert.equal(approvalPageAfterRemoval(0, 6), 0);
+  assert.deepEqual(approvalCommissionLines({ commission: 5, firstCommission: 5 }), { lines: [], total: 5, once: true });
+  assert.equal(approvalCommissionLines({ commission: 9, firstCommission: 4, secondCommission: 5 }).once, false);
   const collapsed = renderApprovalSection({ open: true, items: [{ id: "SWT:D-1", company: "SWT", quote: "D-1", jobNo: "D-1", sale: 10, commission: 1, breakdown: [] }] }, { open: false });
   assert.match(collapsed, /aria-expanded="false"/);
   assert.equal(collapsed.includes("data-approval-decision"), false);
-  assert.match(html, /-\$10\.00/);
-  assert.match(html, /5%/);
-  assert.match(html, /You disputed/);
-  assert.match(html, /check the rate/);
+  assert.match(html, /\$5\.00/);
   assert.match(html, /Reset demo/);
   assert.match(html, /data-approval-decision="agree"/);
   assert.match(html, /data-approval-decision="dispute"/);
@@ -204,7 +222,7 @@ test("the approve card shows the quote, the math, and the saved response", () =>
   assert.equal(html.includes("Scheduled"), false);
 
   const empty = renderApprovalSection({ open: false, items: [] });
-  assert.match(empty, /Nothing waiting for your approval/);
+  assert.match(empty, /You're all caught up/);
   assert.match(empty, /Approve \(0 waiting\)/);
   assert.equal(empty.includes("Reset demo"), false);
   assert.equal(renderApprovalSection(null), "");
@@ -225,8 +243,10 @@ test("commission math names the SWT tier and SSG sheet numbers", () => {
   assert.equal(math.charged, 1792.46);
   assert.match(math.tierRule, /rate/);
   const html = renderCommissionMath(math);
-  assert.match(html, /Charged \(pre-fee\)/);
+  assert.match(html, /Charged to Client/);
+  assert.match(html, /Film Total/);
   assert.match(html, /Prestige 70/);
+  assert.match(html, /Zoho quote/);
   assert.equal(html.includes("Dana"), false);
   assert.equal(html.includes("Amy"), false);
   assert.equal(html.includes("Blake"), false);
@@ -237,19 +257,19 @@ test("commission math names the SWT tier and SSG sheet numbers", () => {
   assert.equal(ssg.includes("Charged (pre-fee)"), false);
 });
 
-test("agreed cards leave the queue and disputed cards stay", () => {
+test("answered cards leave the queue and stay stored for accounting", () => {
   const split = splitAgreedApprovals([
     { jobNo: "D-2", response: { decision: "agree" } },
     { jobNo: "D-3", response: { decision: "dispute" } },
     { jobNo: "D-4" },
   ]);
-  assert.deepEqual(split.waiting.map((item) => item.jobNo), ["D-3", "D-4"]);
-  assert.deepEqual(split.agreed.map((item) => item.jobNo), ["D-2"]);
+  assert.deepEqual(split.waiting.map((item) => item.jobNo), ["D-4"]);
+  assert.deepEqual(split.agreed.map((item) => item.jobNo), ["D-2", "D-3"]);
   const hidden = omitQueuedPending({
     approval: {
       open: true,
       items: split.waiting.map((item) => ({ company: "SWT", jobNo: item.jobNo })),
-      agreed: split.agreed.map((item) => ({ company: "SWT", jobNo: item.jobNo })),
+      answered: split.agreed.map((item) => ({ company: "SWT", jobNo: item.jobNo })),
     },
     pending: { count: 3, totalComm: 3, jobTotal: 3, rows: [
       { company: "SWT", jobNo: "D-2", totalComm: 1, jobTotal: 1 },

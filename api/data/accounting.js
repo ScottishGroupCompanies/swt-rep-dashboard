@@ -2,7 +2,6 @@ import {
   applySubmission,
   baselineBreakdown,
   buildPayroll,
-  calculatorQuote,
   canSeeAccounting,
   currentPeriod,
   emptyEdits,
@@ -15,11 +14,11 @@ import {
   workflowFor,
 } from "../../src/accounting.js";
 import { isJennyName } from "../../src/approved-commissions.js";
-import { demoCalculatorJob } from "../../src/demo-lines.js";
-import { fetchCalculatorJob } from "../../src/swt-calculator.js";
+import { resolveCalculatorJob } from "../../src/quote-resolve.js";
 import { queryOf, readJson, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
-import { readAccountingEdits, readApprovals, readCommission, storageMode, writeAccountingEdits } from "../lib/store.js";
+import { readAccountingEdits, readApprovals, readCommission, readQuoteMatches, storageMode, writeAccountingEdits, writeQuoteMatches } from "../lib/store.js";
+import { rememberMatch } from "../../src/quote-resolve.js";
 
 async function loadStore() {
   if (storageMode() === "unconfigured") {
@@ -32,12 +31,20 @@ async function loadStore() {
 }
 
 async function calculatorFor(row) {
-  if (row.company !== "SWT") return { status: "ssg", job: null, quote: "" };
-  const demo = demoCalculatorJob(row);
-  if (demo) return demo;
-  const quote = calculatorQuote(row);
-  if (!quote) return { status: "not_found", job: null, quote: "" };
-  return fetchCalculatorJob(quote);
+  let matches = null;
+  try {
+    matches = await readQuoteMatches();
+  } catch {
+    matches = null;
+  }
+  const calculator = await resolveCalculatorJob(row, matches);
+  if (calculator?.job && calculator.status !== "demo") {
+    const next = rememberMatch(matches, row, calculator);
+    if (JSON.stringify(next?.matches || {}) !== JSON.stringify(matches?.matches || {})) {
+      try { await writeQuoteMatches(next); } catch { /* The breakdown still opens if the match cache cannot be saved. */ }
+    }
+  }
+  return calculator;
 }
 
 function jennyDemo(viewer, query) {
@@ -155,9 +162,22 @@ async function read(req, loaded) {
   if (filters.company !== "all" && filters.company !== "SWT" && filters.company !== "SSG") {
     return { status: 400, body: { error: "Company must be SWT or SSG." } };
   }
+  const listed = listJobs(loaded.commission, filters, loaded.approvals);
+  for (const job of listed.jobs || []) {
+    if (job.company !== "SWT") continue;
+    const row = findRow(loaded.commission, job.id);
+    if (!row) continue;
+    const calculator = await calculatorFor(row);
+    const breakdown = baselineBreakdown(row, calculator);
+    job.zoho = breakdown.header?.zoho || job.zoho;
+    job.jobNo = breakdown.jobNo || job.jobNo;
+    job.quoteStatusLabel = breakdown.quoteStatusLabel || "";
+    job.mismatches = breakdown.mismatches || [];
+    job.flags = [...new Set([...(job.flags || []), ...(breakdown.flags || []), ...(breakdown.mismatches || [])])];
+  }
   return {
     status: 200,
-    body: { tab: "jobs", demoView: Boolean(loaded.demo), ...listJobs(loaded.commission, filters, loaded.approvals), filters },
+    body: { tab: "jobs", demoView: Boolean(loaded.demo), ...listed, filters },
   };
 }
 

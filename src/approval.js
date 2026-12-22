@@ -27,14 +27,14 @@ export function findQueueItem(items, body) {
   }) || null;
 }
 
-export function prepareApprovalRecord(item, { decision, note, at } = {}) {
+export function prepareApprovalRecord(item, { decision, note, at, rep } = {}) {
   if (decision !== "agree" && decision !== "dispute") return { error: "Choose agree or dispute." };
   const quote = clip(item?.jobNo || item?.zoho || item?.quote, MAX_QUOTE);
   const company = item?.company === "SSG" ? "SSG" : item?.company === "SWT" ? "SWT" : "";
   if (!quote || !company) return { error: "That commission is not waiting for your approval." };
   return {
     record: {
-      rep: "Jenny",
+      rep: clip(rep, 120) || "Jenny",
       company,
       quote,
       decision,
@@ -75,15 +75,20 @@ function sameItem(item, row) {
   return quote === item.jobNo || quote === item.zoho || quote === item.quote || quote === item.id;
 }
 
-/** Agreed cards leave the Approve queue. Disputes stay until accounting acts. */
-export function splitAgreedApprovals(items) {
+/** Answered cards leave the Approve queue. The stored decision stays for accounting. */
+export function splitAnsweredApprovals(items) {
   const waiting = [];
-  const agreed = [];
+  const answered = [];
   for (const item of items || []) {
-    if (item?.response?.decision === "agree") agreed.push(item);
+    if (item?.response?.decision === "agree" || item?.response?.decision === "dispute") answered.push(item);
     else waiting.push(item);
   }
-  return { waiting, agreed };
+  return { waiting, answered };
+}
+
+export function splitAgreedApprovals(items) {
+  const split = splitAnsweredApprovals(items);
+  return { waiting: split.waiting, agreed: split.answered };
 }
 
 export function attachApprovalResponses(items, store) {

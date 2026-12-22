@@ -1,5 +1,6 @@
 import { readAccountingForm, renderAccountingPage } from "./accounting-page.js";
-import { omitQueuedPending, renderApprovalSection, renderCommissionPage } from "./commission-page.js";
+import { approvalDecisionFrom, approvalNote, beginApprovalSend, failApprovalSend } from "./approval-client.js";
+import { approvalPageAfterRemoval, omitQueuedPending, renderApprovalSection, renderCommissionPage } from "./commission-page.js";
 import { change, comparePeriods, orientPeriods, periodChange, presets, topStates, typeRows } from "./compare.js";
 import { canonicalMonth } from "./months.js";
 import { compareReps, periodLabel } from "./rep-compare.js";
@@ -1025,7 +1026,7 @@ function render(data) {
 function approvalSection(data) {
   const approval = data?.commission?.approval;
   const count = approval?.items?.length || 0;
-  const pages = Math.max(1, Math.ceil(count / 2));
+  const pages = Math.max(1, Math.ceil(count / 6));
   if (approvalPage > pages - 1) approvalPage = pages - 1;
   const open = openApproval(count);
   return renderApprovalSection(approval, { reset: Boolean(data?.personalDemo), open, page: approvalPage });
@@ -1576,21 +1577,46 @@ function approvalError(node, message) {
   node.textContent = message || "Could not save that response.";
 }
 
+function showApprovalToast(message) {
+  let toast = document.querySelector("[data-approval-toast-live]");
+  if (!toast) {
+    toast = document.createElement("p");
+    toast.className = "approval-toast";
+    toast.dataset.approvalToastLive = "yes";
+    document.body.appendChild(toast);
+  }
+  toast.hidden = false;
+  toast.textContent = message;
+  window.clearTimeout(showApprovalToast.timer);
+  showApprovalToast.timer = window.setTimeout(() => {
+    toast.hidden = true;
+  }, 3200);
+}
+
+function removeAnsweredCard(card) {
+  const approval = current?.commission?.approval;
+  if (!approval) return;
+  const id = card.dataset.approvalId;
+  const gone = (approval.items || []).find((item) => item.id === id);
+  approval.items = (approval.items || []).filter((item) => item.id !== id);
+  if (gone) {
+    approval.answered = [...(approval.answered || []), { company: gone.company, jobNo: gone.jobNo || "", quote: gone.quote || "" }];
+  }
+  approvalPage = approvalPageAfterRemoval(approvalPage, approval.items.length);
+}
+
 async function submitApproval(button) {
   const card = button.closest("[data-approval-id]");
-  if (!card || button.disabled) return;
-  const note = card.querySelector("[data-approval-note]")?.value || "";
-  const buttons = [...card.querySelectorAll("button")];
-  const error = card.querySelector("[data-approval-error]");
-  if (error) error.hidden = true;
-  for (const item of buttons) item.disabled = true;
+  const decision = approvalDecisionFrom(button, card);
+  if (!decision || !beginApprovalSend(card)) return;
+  const note = approvalNote(card);
   try {
     const response = await fetch("/api/data/approval", {
       method: "POST",
       credentials: "same-origin",
       headers: { "content-type": "application/json", ...(await clerkHeaders()) },
       body: JSON.stringify({
-        decision: button.dataset.approvalDecision,
+        decision,
         company: card.dataset.approvalCompany,
         jobNo: card.dataset.approvalJob,
         quote: card.dataset.approvalQuote,
@@ -1600,14 +1626,17 @@ async function submitApproval(button) {
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
-      approvalError(error, body.error || "Could not save that response.");
-      for (const item of buttons) item.disabled = false;
+      failApprovalSend(card, decision, body.error || "Could not save that response.");
       return;
     }
-    await load();
+    card.classList.add("approval-leaving");
+    await new Promise((resolve) => window.setTimeout(resolve, 220));
+    const quote = card.dataset.approvalQuote || card.dataset.approvalJob || "Commission";
+    removeAnsweredCard(card);
+    if (current) render(current);
+    showApprovalToast(`${quote} sent to accounting`);
   } catch {
-    approvalError(error, "Could not save that response.");
-    for (const item of buttons) item.disabled = false;
+    failApprovalSend(card, decision, "Could not save that response.");
   }
 }
 
@@ -1639,6 +1668,27 @@ document.body.addEventListener("click", (event) => {
   const approvalDecision = event.target.closest("[data-approval-decision]");
   if (approvalDecision) {
     void submitApproval(approvalDecision);
+    return;
+  }
+  const approvalRetry = event.target.closest("[data-approval-retry]");
+  if (approvalRetry) {
+    void submitApproval(approvalRetry);
+    return;
+  }
+  const noteToggle = event.target.closest("[data-approval-note-toggle]");
+  if (noteToggle) {
+    const label = noteToggle.parentElement?.querySelector(".approval-note-label");
+    if (label) label.hidden = false;
+    noteToggle.hidden = true;
+    label?.querySelector("textarea")?.focus();
+    return;
+  }
+  const mathToggle = event.target.closest("[data-approval-math]");
+  if (mathToggle) {
+    const pop = mathToggle.parentElement?.querySelector(".approval-math-pop");
+    const open = pop?.hidden !== false;
+    if (pop) pop.hidden = !open;
+    mathToggle.setAttribute("aria-expanded", open ? "true" : "false");
     return;
   }
   const approvalReset = event.target.closest("[data-approval-reset]");
