@@ -6,7 +6,7 @@
  * Unapproved demo rows are the Approve queue and stay out of totals and payouts.
  * Amounts are integer cents.
  */
-import { payrollDate, periodForDate, periodLabel } from "./accounting.js";
+import { payrollDate, periodForDate, periodFromPayCell, periodLabel } from "./accounting.js";
 import { canonicalDate } from "./months.js";
 import { asOfDay, denverToday, groupPayouts, paidDate, payoutState, totalsFromPublic } from "./payouts.js";
 import { firstName } from "./reps.js";
@@ -25,9 +25,13 @@ const HEADER_FIELDS = [
   ["date_sold", ["date sold"]],
   ["job_total", ["job total", "pre fee $", "pre fee", "post tax", "pre tax $", "pre tax", "amount pre tax"]],
   ["total_comm", ["total comm", "total commission", "comm"]],
-  ["first_commission", ["1st commission", "1st comm", "first commission"]],
-  ["second_commission", ["2nd commission", "2nd comm", "second commission"]],
+  ["first_commission", ["1st commission", "1st comm", "first commission", "first comm"]],
+  ["second_commission", ["2nd commission", "2nd comm", "second commission", "second comm"]],
+  ["third_commission", ["3rd commission", "3rd comm", "third commission", "third comm"]],
   ["validated", ["validated"]],
+  ["first_pay_period", ["1st pay period", "1st payroll period", "first pay period", "1st comm period"]],
+  ["second_pay_period", ["2nd pay period", "2nd payroll period", "second pay period", "2nd comm period"]],
+  ["third_pay_period", ["3rd pay period", "3rd payroll period", "third pay period", "3rd comm period"]],
   ["notes", ["notes", "note"]],
   ["loc", ["loc", "location"]],
   ["over_under", ["over/under", "over under", "over-under", "o/u"]],
@@ -203,6 +207,10 @@ function locateHeaders(headers) {
       index.secondPaidDate = position;
       return;
     }
+    if ((key === "3rd pd date" || key === "3rd paid date" || key === "third pd date" || key === "third paid date") && index.thirdPaidDate == null) {
+      index.thirdPaidDate = position;
+      return;
+    }
     if ((key === "dh vrfy" || key === "ah" || key === "ah vrfy" || key === "bp") && !paidChecks.includes(position)) {
       paidChecks.push(position);
       return;
@@ -230,10 +238,16 @@ function locateHeaders(headers) {
 function assignPaidChecks(index, checks) {
   const firstAt = index.firstPaidDate ?? -1;
   const secondAt = index.secondPaidDate ?? -1;
+  const thirdAt = index.thirdPaidDate ?? -1;
   let firstPaidCheck = -1;
   let secondPaidCheck = -1;
+  let thirdPaidCheck = -1;
   for (const position of checks) {
-    if (secondAt >= 0 && position > secondAt && secondPaidCheck < 0) {
+    if (thirdAt >= 0 && position > thirdAt && thirdPaidCheck < 0) {
+      thirdPaidCheck = position;
+      continue;
+    }
+    if (secondAt >= 0 && position > secondAt && (thirdAt < 0 || position < thirdAt) && secondPaidCheck < 0) {
       secondPaidCheck = position;
       continue;
     }
@@ -243,23 +257,32 @@ function assignPaidChecks(index, checks) {
     }
     if (firstPaidCheck < 0) firstPaidCheck = position;
     else if (secondPaidCheck < 0) secondPaidCheck = position;
+    else if (thirdPaidCheck < 0) thirdPaidCheck = position;
   }
   return {
     firstPaidDate: firstAt,
     secondPaidDate: secondAt,
+    thirdPaidDate: thirdAt,
     firstPaidCheck,
     secondPaidCheck,
+    thirdPaidCheck,
   };
 }
 
 function assignPaid(index, paidIndexes) {
   const firstAt = index.first_commission ?? -1;
   const secondAt = index.second_commission ?? -1;
+  const thirdAt = index.third_commission ?? -1;
   let firstPaid = -1;
   let secondPaid = -1;
+  let thirdPaid = -1;
   const leftover = [];
   for (const position of paidIndexes) {
-    if (secondAt >= 0 && position > secondAt && secondPaid < 0) {
+    if (thirdAt >= 0 && position > thirdAt && thirdPaid < 0) {
+      thirdPaid = position;
+      continue;
+    }
+    if (secondAt >= 0 && position > secondAt && (thirdAt < 0 || position < thirdAt) && secondPaid < 0) {
       secondPaid = position;
       continue;
     }
@@ -272,8 +295,9 @@ function assignPaid(index, paidIndexes) {
   for (const position of leftover) {
     if (firstPaid < 0) firstPaid = position;
     else if (secondPaid < 0) secondPaid = position;
+    else if (thirdPaid < 0) thirdPaid = position;
   }
-  return { firstPaid, secondPaid };
+  return { firstPaid, secondPaid, thirdPaid };
 }
 
 function cell(row, position) {
@@ -317,11 +341,14 @@ function readPayout(raw, datePos, checkPos, paidPos) {
 function paidFlags(raw, located) {
   const first = readPayout(raw, located.firstPaidDate, located.firstPaidCheck, located.paid?.firstPaid);
   const second = readPayout(raw, located.secondPaidDate, located.secondPaidCheck, located.paid?.secondPaid);
+  const third = readPayout(raw, located.thirdPaidDate, located.thirdPaidCheck, located.paid?.thirdPaid);
   return {
     first_paid_date: first.date,
     first_paid: first.paid,
     second_paid_date: second.date,
     second_paid: second.paid,
+    third_paid_date: third.date,
+    third_paid: third.paid,
   };
 }
 
@@ -378,7 +405,14 @@ function sheetRow(raw, located, company, year, tab) {
     second_commission: moneyCents(cell(raw, index.second_commission)),
     second_paid_date: paid.second_paid_date,
     second_paid: paid.second_paid,
-    validated: checked(cell(raw, index.validated)),
+    second_pay_period: clip(cell(raw, index.second_pay_period), 40),
+    third_commission: moneyCents(cell(raw, index.third_commission)),
+    third_paid_date: paid.third_paid_date,
+    third_paid: paid.third_paid,
+    third_pay_period: clip(cell(raw, index.third_pay_period), 40),
+    first_pay_period: clip(cell(raw, index.first_pay_period), 40),
+    validated: index.validated == null ? false : checked(cell(raw, index.validated)),
+    validated_on_sheet: index.validated != null,
     notes: clip(cell(raw, index.notes), 1000),
     admin_approved: checked(cell(raw, index.admin_approved)),
     admin_approved_on: dateSold(cell(raw, index.admin_approved_on)),
@@ -451,7 +485,7 @@ function optionalDollars(raw, ...keys) {
 }
 
 function normalizedPayout(raw, which) {
-  const camel = which === "first" ? "first" : "second";
+  const camel = which;
   const dateRaw = raw[`${which}_paid_date`] ?? raw[`${camel}PaidDate`];
   const flagRaw = raw[`${which}_paid`] ?? raw[`${camel}Paid`];
   const date = paidDate(dateRaw) || paidDate(flagRaw) || null;
@@ -464,6 +498,7 @@ function normalizedRow(raw, company) {
   const tab = clip(raw.tab, 40) || (year ? `${company} ${year}` : company);
   const first = normalizedPayout(raw, "first");
   const second = normalizedPayout(raw, "second");
+  const third = normalizedPayout(raw, "third");
   return {
     company,
     year,
@@ -486,7 +521,14 @@ function normalizedRow(raw, company) {
     second_commission: moneyCents(raw.second_commission ?? raw.secondCommission),
     second_paid_date: second.date,
     second_paid: second.paid,
+    second_pay_period: clip(raw.second_pay_period ?? raw.secondPayPeriod, 40),
+    third_commission: moneyCents(raw.third_commission ?? raw.thirdCommission),
+    third_paid_date: third.date,
+    third_paid: third.paid,
+    third_pay_period: clip(raw.third_pay_period ?? raw.thirdPayPeriod, 40),
+    first_pay_period: clip(raw.first_pay_period ?? raw.firstPayPeriod, 40),
     validated: checked(raw.validated),
+    validated_on_sheet: raw.validated_on_sheet === true || raw.validatedOnSheet === true || raw.validated != null,
     notes: clip(raw.notes, 1000),
     admin_approved: checked(raw.admin_approved ?? raw.adminApproved),
     admin_approved_on: dateSold(raw.admin_approved_on ?? raw.adminApprovedOn),
@@ -604,18 +646,36 @@ function sumCents(rows, field) {
   return rows.reduce((total, row) => total + (Number(row[field]) || 0), 0);
 }
 
+function payoutPeriodLabel(row, payPeriod, paidDate) {
+  const explicit = periodFromPayCell(payPeriod, row.year || row.date_sold || "");
+  if (explicit) return { label: periodLabel(explicit), onSheet: true };
+  if (paidDate) {
+    const period = periodForDate(paidDate);
+    if (period) return { label: periodLabel(period), onSheet: true };
+  }
+  return null;
+}
+
 function publicPayPeriod(row) {
   const pay = payrollDate(row);
   const period = pay.date ? periodForDate(pay.date) : null;
+  const parts = [
+    ["1st", payoutPeriodLabel(row, row.first_pay_period, row.first_paid_date), row.first_commission],
+    ["2nd", payoutPeriodLabel(row, row.second_pay_period, row.second_paid_date), row.second_commission],
+    ["3rd", payoutPeriodLabel(row, row.third_pay_period, row.third_paid_date), row.third_commission],
+  ].filter(([, placed, amount]) => placed && Number(amount));
+  const labels = [...new Set(parts.map(([, placed]) => placed.label))];
+  const split = labels.length > 1;
   return {
-    payPeriod: period ? periodLabel(period) : "",
-    payPeriodOnSheet: Boolean(period) && pay.onSheet !== false && pay.source !== "computed",
+    payPeriod: split ? parts.map(([name, placed]) => `${name} ${placed.label}`).join(" · ") : (period ? periodLabel(period) : ""),
+    payPeriodOnSheet: split ? parts.every(([, placed]) => placed.onSheet) : Boolean(period) && pay.onSheet !== false && pay.source !== "computed",
   };
 }
 
 function toPublic(row, today, includeRep) {
   const first = payoutState(row.first_paid_date, row.first_paid, today);
   const second = payoutState(row.second_paid_date, row.second_paid, today);
+  const third = payoutState(row.third_paid_date, row.third_paid, today);
   const publicRow = {
     company: row.company,
     year: row.year || "",
@@ -633,6 +693,10 @@ function toPublic(row, today, includeRep) {
     secondPaidDate: second.date,
     secondStatus: second.status,
     secondPaid: second.status === "paid",
+    thirdCommission: dollars(row.third_commission),
+    thirdPaidDate: third.date,
+    thirdStatus: third.status,
+    thirdPaid: third.status === "paid",
     validated: Boolean(row.validated),
     notes: hideKatie(row.notes || ""),
     ...publicPayPeriod(row),
@@ -765,6 +829,7 @@ function approvalItem(row) {
     commission: dollars(row.total_comm),
     firstCommission: dollars(row.first_commission),
     secondCommission: dollars(row.second_commission),
+    thirdCommission: dollars(row.third_commission),
     breakdown,
   };
 }
@@ -849,13 +914,56 @@ function cleanStoredRow(row) {
     second_commission: Number(row.second_commission) || 0,
     second_paid_date: paidDate(row.second_paid_date),
     second_paid: Boolean(row.second_paid) || Boolean(paidDate(row.second_paid_date)),
+    second_pay_period: clip(row.second_pay_period, 40),
+    third_commission: Number(row.third_commission) || 0,
+    third_paid_date: paidDate(row.third_paid_date),
+    third_paid: Boolean(row.third_paid) || Boolean(paidDate(row.third_paid_date)),
+    third_pay_period: clip(row.third_pay_period, 40),
+    first_pay_period: clip(row.first_pay_period, 40),
     validated: Boolean(row.validated),
+    validated_on_sheet: row.validated_on_sheet === true,
     notes: clip(row.notes, 1000),
     admin_approved: row.admin_approved !== false,
     admin_approved_on: dateSold(row.admin_approved_on) || "",
     admin_approved_at: dateSold(row.admin_approved_at) || "",
     approval_source: approvalSource(row.approval_source),
+    commission_change: cleanCommissionChange(row.commission_change),
   };
+}
+
+const CHANGE_FIELDS = [
+  ["total_comm", "Total commission"],
+  ["first_commission", "1st commission"],
+  ["second_commission", "2nd commission"],
+  ["third_commission", "3rd commission"],
+];
+
+function cleanCommissionChange(value) {
+  if (!value || typeof value !== "object" || !Array.isArray(value.fields)) return null;
+  const fields = [];
+  for (const item of value.fields) {
+    const known = CHANGE_FIELDS.find(([field]) => field === item?.field);
+    if (!known) continue;
+    const oldCents = Number(item.old);
+    const newCents = Number(item.new);
+    if (!Number.isFinite(oldCents) || !Number.isFinite(newCents) || oldCents === newCents) continue;
+    fields.push({ field: known[0], label: known[1], old: Math.round(oldCents), new: Math.round(newCents) });
+  }
+  if (!fields.length) return null;
+  return { at: clip(value.at, 40), fields };
+}
+
+/** Record a total or payout change against the previous stored row. An unchanged re-ingest clears the marker. */
+export function stampCommissionChange(prior, row, at) {
+  if (!prior) return { ...row, commission_change: null };
+  const fields = [];
+  for (const [field, label] of CHANGE_FIELDS) {
+    const before = Number(prior[field]) || 0;
+    const after = Number(row[field]) || 0;
+    if (before !== after) fields.push({ field, label, old: before, new: after });
+  }
+  if (!fields.length) return { ...row, commission_change: null };
+  return { ...row, commission_change: { at: clip(at, 40), fields } };
 }
 
 function approvalSource(value) {
@@ -920,7 +1028,11 @@ export function mergeCommissionSnapshots(existing, incoming, options = {}) {
     );
     const prior = byRep.get(key);
     const priorRows = prior?.rows || [];
-    const rows = incomingRows.map((row) => stampApproval(priorRows.find((item) => sameStoredJob(item, row)), row, today));
+    const changedAt = typeof incoming?.updated_at === "string" ? incoming.updated_at : today;
+    const rows = incomingRows.map((row) => {
+      const prior = priorRows.find((item) => sameStoredJob(item, row));
+      return stampCommissionChange(prior, stampApproval(prior, row, today), changedAt);
+    });
     const kept = priorRows.filter((row) => !replaced.has(row.company));
     const next = [...kept, ...rows];
     if (!next.length) byRep.delete(key);

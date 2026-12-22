@@ -201,6 +201,7 @@ export function approvalCommissionLines(item) {
   const parts = [];
   if (Number(item?.firstCommission)) parts.push({ label: "1st commission", amount: Number(item.firstCommission) });
   if (Number(item?.secondCommission)) parts.push({ label: "2nd commission", amount: Number(item.secondCommission) });
+  if (Number(item?.thirdCommission)) parts.push({ label: "3rd commission", amount: Number(item.thirdCommission) });
   if (parts.length > 1) return { lines: parts, total, once: false };
   if (parts.length === 1 && parts[0].amount !== total) return { lines: parts, total, once: false };
   return { lines: [], total, once: true };
@@ -321,7 +322,7 @@ function commissionTable(rows, listId) {
   const visible = readListVisible(listId, rows.length, limit);
   return `<div class="list-block" data-list-root="${esc(listId)}"><div class="scroll"><table class="jobs"><thead><tr>
     <th>Year</th><th>Pay period</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th>
-    <th>1st commission</th><th>2nd commission</th><th>Validated</th><th>Notes</th>
+    <th>1st commission</th><th>2nd commission</th><th>3rd commission</th><th>Notes</th>
   </tr></thead><tbody>${rows
     .slice(0, visible)
     .map(
@@ -335,7 +336,7 @@ function commissionTable(rows, listId) {
         <td class="money">${money.format(row.totalComm || 0)}</td>
         <td>${payoutCell(row.firstCommission, row.firstStatus, row.firstPaidDate)}</td>
         <td>${payoutCell(row.secondCommission, row.secondStatus, row.secondPaidDate)}</td>
-        <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>
+        <td>${Number(row.thirdCommission) ? payoutCell(row.thirdCommission, row.thirdStatus, row.thirdPaidDate) : "—"}</td>
         <td>${esc(row.notes || "")}</td>
       </tr>${row.math ? `<tr class="math-row"><td colspan="11">${mathDropdown(row.math)}</td></tr>` : ""}`,
     )
@@ -446,7 +447,7 @@ function pendingCard(commission) {
   const id = "pending-rows";
   const visible = readListVisible(id, count, limit);
   const table = `<div class="list-block" data-list-root="${id}"><div class="scroll"><table class="jobs"><thead><tr>
-        ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th><th>Validated</th>
+        ${showRep ? "<th>Rep</th>" : ""}<th>Company</th><th>Job #</th><th>Client</th><th>Date sold</th><th>Job total</th><th>Total comm</th>
       </tr></thead><tbody>${rows
         .slice(0, visible)
         .map(
@@ -458,8 +459,7 @@ function pendingCard(commission) {
             <td>${esc(row.date || "No date")}</td>
             <td class="money">${money.format(row.jobTotal || 0)}</td>
             <td class="money">${money.format(row.totalComm || 0)}</td>
-            <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>
-          </tr>${row.math ? `<tr class="math-row"><td colspan="${showRep ? 9 : 8}">${mathDropdown(row.math)}</td></tr>` : ""}`,
+          </tr>${row.math ? `<tr class="math-row"><td colspan="${showRep ? 8 : 7}">${mathDropdown(row.math)}</td></tr>` : ""}`,
         )
         .join("")}</tbody></table></div>${listFooter({ id, total: count, limit, noun: "rows" })}</div>`;
   return `<section class="card" id="pendingApproval">${head}<p class="caption">${caption}</p>${table}</section>`;

@@ -194,7 +194,7 @@ function breakdown(job, state = {}) {
     </div>
     ${job.quoteStatusLabel ? `<p class="notice">${esc(job.quoteStatusLabel)}. No commission until the quote is accepted or invoiced.</p>` : ""}
     ${quoteCheckBlock(job.quoteCheck, job.priceVerdict)}
-    <p class="caption">Sheet sale ${money.format(job.sheetSale || 0)} · Sheet commission ${money.format(job.sheetCommission || 0)}</p>
+    <p class="caption">Sheet sale ${money.format(job.sheetSale || 0)} · Sheet commission ${money.format(job.sheetCommission || 0)}${changeMark(job.commissionChange)}</p>
     ${job.workflow?.zohoReminder ? `<p class="notice">${esc(job.workflow.zohoReminder)}</p>` : ""}
     ${sendFooter(job)}
   </article>`;
@@ -292,6 +292,13 @@ function stageTabs(state) {
   return `<div class="switch accounting-stages">${stages.map((stage) => `<button type="button" data-accounting-stage="${esc(stage.id)}" class="${stage.id === current ? "active" : ""}" aria-pressed="${stage.id === current}">${esc(stage.label)} (${counts[stage.id] || 0})</button>`).join("")}</div>`;
 }
 
+function changeMark(change) {
+  const fields = change?.fields || [];
+  if (!fields.length) return "";
+  const detail = fields.map((field) => `${field.label} ${money.format(field.old || 0)} → ${money.format(field.new || 0)}`).join("; ");
+  return ` <span class="pill warn" title="${esc(detail)}">Changed</span><div class="caption">${esc(detail)}</div>`;
+}
+
 function jobTable(list, stage) {
   const jobs = list?.jobs || [];
   if (!jobs.length) return `<p class="notice">No commission jobs in this stage.</p>`;
@@ -304,7 +311,7 @@ function jobTable(list, stage) {
     <td>${esc(job.zoho || job.jobNo || "—")}</td>
     <td>${esc(job.workflow?.validator || job.statusLabel)}${job.issue ? ` <span class="pill warn">${esc(job.issue)}</span>` : ""}${job.quoteStatusLabel ? ` <span class="pill muted">${esc(job.quoteStatusLabel)}</span>` : ""}${job.workflow?.rep?.decision === "dispute" && job.workflow.rep.note ? ` <span class="caption">${esc(job.workflow.rep.note)}</span>` : ""}${job.math ? ` <span class="caption">List ${job.math.list == null ? esc(job.math.listNote || "not verified") : money.format(job.math.list)} · Charged ${money.format(job.math.charged || 0)}</span>` : ""}</td>
     <td>${esc(job.dateSold || "—")}</td>
-    <td class="money">${money.format(job.commission || 0)}</td>
+    <td class="money">${money.format(job.commission || 0)}${changeMark(job.commissionChange)}</td>
     <td><button type="button" data-accounting-job="${esc(job.id)}">Open</button></td>
   </tr>`).join("")}</tbody></table></div>`;
 }

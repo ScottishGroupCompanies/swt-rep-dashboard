@@ -18,7 +18,7 @@ import {
   periodLabel,
   swtRate,
 } from "../src/accounting.js";
-import { mergeCommissionSnapshots, prepareCommissionSnapshot } from "../src/approved-commissions.js";
+import { commissionView, mergeCommissionSnapshots, prepareCommissionSnapshot } from "../src/approved-commissions.js";
 import { demoCalculatorJob } from "../src/demo-lines.js";
 import { clearQuoteResolveCache } from "../src/quote-resolve.js";
 import { renderAccountingPage, showAccountingNav } from "../src/accounting-page.js";
@@ -214,7 +214,7 @@ test("payroll counts only admin-approved jobs in the period, with company subtot
   assert.equal(payroll.rows.find((item) => item.rep === "Jenny").demo, true);
   assert.equal(payroll.companies.find((item) => item.company === "SWT").commission, 80);
   assert.equal(payroll.companies.find((item) => item.company === "SSG").commission, 25);
-  assert.match(payroll.dateSourceNote, /1ST PD DATE or Comm Paid/);
+  assert.match(payroll.dateSourceNote, /payout date or Comm Paid/);
   const listed = listJobs(store(rows), { q: "WT-01000", status: "approved" });
   assert.equal(listed.count, 1);
   assert.equal(listed.jobs[0].id, accountingJobId(rows[0]));
@@ -569,6 +569,55 @@ test("Jenny's demo view keeps the accounting tab and opens only her demo rows", 
 
 beforeEach(() => {
   resetMemoryStore();
+});
+
+test("payroll puts a third payout in its own pay period and includes that amount", () => {
+  const prepared = prepareCommissionSnapshot({
+    reps: [{
+      rep: "Dana Hojnacki",
+      sheets: [{
+        company: "swt",
+        tab: "SWT 2026",
+        headers: ["Client", "Job #", "Date Sold", "Job Total", "Total Comm", "1st Commission", "1st Pd Date", "2nd Commission", "2nd Pd Date", "3rd Comm", "3rd Paid Date", "Admin Approved"],
+        rows: [["Northwind Sample", "WT-03000", "12/1/2026", 2000, 165, 100, "12/18/2026", 40, "12/20/2026", 25, "1/2/2027", "TRUE"]],
+      }],
+    }],
+  });
+  assert.equal(prepared.ok, true, prepared.errors?.join(" "));
+  const store = mergeCommissionSnapshots(null, prepared.snapshot, { now: "2026-12-22T18:00:00Z" });
+  const current = buildPayroll(store, null, periodForDate("2026-12-22"), "2026-12-22");
+  const next = buildPayroll(store, null, periodForDate("2026-12-28"), "2026-12-22");
+  assert.equal(current.period.start, "2026-12-14");
+  assert.equal(current.total.commission, 140);
+  assert.equal(next.period.start, "2026-12-28");
+  assert.equal(next.period.end, "2027-01-10");
+  assert.equal(next.total.commission, 25);
+  assert.equal(next.rows[0].items[0].commission, 25);
+});
+
+test("accounting shows a Changed marker when an approved commission changes", () => {
+  const upload = (total) => prepareCommissionSnapshot({
+    reps: [{
+      rep: "Dana Hojnacki",
+      sheets: [{
+        company: "swt",
+        tab: "SWT 2026",
+        headers: ["Client", "Zoho #", "Job #", "Date Sold", "Job Total", "Total Comm", "1st Commission", "1st Pd Date", "Admin Approved"],
+        rows: [["Northwind Sample", "WT-01000", "WT-01000", "12/1/2026", 1000, total, total, "12/18/2026", "TRUE"]],
+      }],
+    }],
+  });
+  const first = mergeCommissionSnapshots(null, upload(70).snapshot, { now: "2026-12-21T18:00:00Z" });
+  const changed = mergeCommissionSnapshots(first, upload(85).snapshot, { now: "2026-12-22T18:00:00Z" });
+  const listed = listJobs(changed, {});
+  assert.equal(listed.jobs[0].commission, 85);
+  assert.equal(listed.jobs[0].commissionChange.fields[0].old, 70);
+  assert.equal(listed.jobs[0].commissionChange.fields[0].new, 85);
+  const html = renderAccountingPage({ tab: "jobs", company: "all", rep: "all", status: "all", q: "", stage: "approved", list: listed });
+  assert.match(html, /Changed/);
+  assert.match(html, /\$70\.00 → \$85\.00/);
+  const view = commissionView(changed, "Dana Hojnacki", { today: "2026-12-22" });
+  assert.equal(view.swt.rows[0].totalComm, 85);
 });
 
 afterEach(() => {

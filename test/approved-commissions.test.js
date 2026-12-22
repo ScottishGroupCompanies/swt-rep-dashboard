@@ -295,3 +295,63 @@ test("Jenny's sales use approved job totals and pending commission stays out of 
   assert.equal(other.totals.approved, 0);
   assert.equal(other.pending.count, 0);
 });
+
+test("ingest accepts a sheet with no Validated columns and still reads Admin Approved", () => {
+  const prepared = prepareCommissionSnapshot({
+    reps: [{
+      rep: "Ada Example",
+      sheets: [{
+        company: "swt",
+        tab: "SWT 2026",
+        headers: ["Client", "Job #", "Date Sold", "Job Total", "Total Comm", "1st Commission", "1st Pd Date", "Notes", "Admin Approved"],
+        rows: [
+          ["Northwind Sample", "J-80", "12/1/2026", 1000, 70, 70, "12/18/2026", "Sheet note", "TRUE"],
+          ["Pending Sample", "J-81", "12/2/2026", 400, 20, 20, "", "", "FALSE"],
+        ],
+      }],
+    }],
+  });
+  assert.equal(prepared.ok, true, prepared.errors?.join(" "));
+  const rows = Object.fromEntries(prepared.snapshot.reps[0].rows.map((row) => [row.job_no, row]));
+  assert.equal(rows["J-80"].admin_approved, true);
+  assert.equal(rows["J-80"].validated, false);
+  assert.equal(rows["J-80"].validated_on_sheet, false);
+  assert.equal(rows["J-80"].notes, "Sheet note");
+  assert.equal(rows["J-81"].admin_approved, false);
+  const view = commissionView(prepared.snapshot, "Ada Example", { today: "2026-12-22" });
+  assert.equal(view.totals.approved, 70);
+  assert.equal(view.pending.count, 1);
+  assert.equal(view.pending.rows[0].jobNo, "J-81");
+});
+
+test("a changed total commission is recorded against the previous ingest", () => {
+  const sheet = (total, first) => prepareCommissionSnapshot({
+    generated_at: "2026-12-22T18:00:00Z",
+    reps: [{
+      rep: "Ada Example",
+      sheets: [{
+        company: "swt",
+        tab: "SWT 2026",
+        headers: ["Client", "Job #", "Date Sold", "Job Total", "Total Comm", "1st Comm", "1st Pd Date", "Admin Approved"],
+        rows: [["Northwind Sample", "J-90", "12/1/2026", 1000, total, first, "12/18/2026", "TRUE"]],
+      }],
+    }],
+  });
+  const first = sheet(70, 70);
+  const second = sheet(85, 85);
+  assert.equal(first.ok, true, first.errors?.join(" "));
+  assert.equal(second.ok, true, second.errors?.join(" "));
+  const stored = mergeCommissionSnapshots(null, first.snapshot, { now: "2026-12-21T18:00:00Z" });
+  assert.equal(stored.reps[0].rows[0].commission_change, null);
+  const changed = mergeCommissionSnapshots(stored, second.snapshot, { now: "2026-12-22T18:00:00Z" });
+  const row = changed.reps[0].rows[0];
+  assert.equal(row.total_comm, 8500);
+  assert.equal(row.first_commission, 8500);
+  assert.deepEqual(row.commission_change.fields.map((field) => [field.field, field.old, field.new]), [
+    ["total_comm", 7000, 8500],
+    ["first_commission", 7000, 8500],
+  ]);
+  const again = mergeCommissionSnapshots(changed, second.snapshot, { now: "2026-12-23T18:00:00Z" });
+  assert.equal(again.reps[0].rows[0].commission_change, null);
+  assert.equal(again.reps[0].rows[0].total_comm, 8500);
+});

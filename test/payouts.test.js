@@ -505,3 +505,48 @@ test("Jenny's demo sheet stays off real sales, company totals, and other people'
   assert.equal(mike.body.commission.pending.count, 0);
   assert.equal(JSON.stringify(mike.body).includes("Sample 2026"), false);
 });
+
+test("a three-payout row stores each payout and places them in their pay periods", () => {
+  const prepared = prepareCommissionSnapshot({
+    reps: [{
+      rep: "Parker Sample",
+      sheets: [{
+        company: "swt",
+        tab: "SWT 2026",
+        headers: [
+          "Client", "Job #", "Date Sold", "Job Total", "Total Comm",
+          "1st Commission", "Comm Paid", "2nd Comm", "2nd Pd Date", "Third Commission", "3rd Pd Date",
+          "Admin Approved",
+        ],
+        rows: [["Northwind Sample", "J-3P", "12/1/2026", 2000, 165, 100, "12/18/2026", 40, "12/20/2026", 25, "1/2/2027", "TRUE"]],
+      }],
+    }],
+  });
+  assert.equal(prepared.ok, true, prepared.errors?.join(" "));
+  const row = prepared.snapshot.reps[0].rows[0];
+  assert.equal(row.first_commission, 10000);
+  assert.equal(row.first_paid_date, "2026-12-18");
+  assert.equal(row.second_commission, 4000);
+  assert.equal(row.second_paid_date, "2026-12-20");
+  assert.equal(row.third_commission, 2500);
+  assert.equal(row.third_paid_date, "2027-01-02");
+  assert.equal(row.validated_on_sheet, false);
+
+  const view = commissionView(prepared.snapshot, "Parker Sample", { today: "2026-12-22" });
+  const shown = view.swt.rows[0];
+  assert.equal(shown.thirdCommission, 25);
+  assert.equal(shown.thirdPaidDate, "2027-01-02");
+  assert.equal(shown.thirdStatus, "scheduled");
+  assert.match(shown.payPeriod, /1st 12\.14–12\.27/);
+  assert.match(shown.payPeriod, /3rd 12\.28–01\.10/);
+  assert.equal(view.totals.paid, 140);
+  assert.equal(view.totals.scheduled, 25);
+  const scheduled = view.schedule.upcoming.find((group) => group.date === "2027-01-02");
+  assert.equal(scheduled.total, 25);
+  assert.equal(scheduled.payouts[0].part, "3rd");
+
+  const html = renderCommissionPage(view, { year: "all" }).html;
+  assert.match(html, /3rd commission/);
+  assert.equal(html.includes(">Validated<"), false);
+  assert.match(html, /12\.28–01\.10/);
+});

@@ -231,6 +231,7 @@ async function load() {
   if (view.mode === "demo" && demoRep) params.set("view", "demo");
   const response = await fetch(`/api/data/dashboard?${params}`, {
     credentials: "same-origin",
+    cache: "no-store",
     headers: await clerkHeaders(),
   });
   if (id !== requestId) return;
@@ -730,6 +731,7 @@ async function refreshAccounting() {
   }
   const response = await fetch(`/api/data/accounting?${accountingParams(params)}`, {
     credentials: "same-origin",
+    cache: "no-store",
     headers: await clerkHeaders(),
   });
   if (id !== requestId || view.section !== "accounting") return;
@@ -977,7 +979,7 @@ function handleAccountingClick(event) {
 async function downloadPayroll() {
   const params = new URLSearchParams({ tab: "payroll", format: "csv" });
   if (accounting.period) params.set("period", accounting.period);
-  const response = await fetch(`/api/data/accounting?${accountingParams(params)}`, { credentials: "same-origin", headers: await clerkHeaders() });
+  const response = await fetch(`/api/data/accounting?${accountingParams(params)}`, { credentials: "same-origin", cache: "no-store", headers: await clerkHeaders() });
   const body = await response.json().catch(() => ({}));
   if (!response.ok || !body.csv) {
     accounting.error = body.error || "The CSV could not be exported.";

@@ -155,6 +155,7 @@ export function payrollDate(row) {
   if (explicit) return { date: explicit.start, source: "pay_period", onSheet: true };
   if (row?.first_paid_date) return { date: row.first_paid_date, source: "paid", onSheet: true };
   if (row?.second_paid_date) return { date: row.second_paid_date, source: "paid", onSheet: true };
+  if (row?.third_paid_date) return { date: row.third_paid_date, source: "paid", onSheet: true };
   if (row?.date_sold) return { date: row.date_sold, source: "computed", onSheet: false };
   return { date: "", source: "missing", onSheet: false };
 }
@@ -344,10 +345,11 @@ function sumKinds(lines, kinds) {
   return round2(lines.filter((line) => kinds.includes(line.kind)).reduce((total, line) => total + num(line.price), 0));
 }
 
-export function validatorFlags(math, { company, validated, calculatorStatus } = {}) {
+export function validatorFlags(math, { company, validated, validatedOnSheet, calculatorStatus } = {}) {
   const flags = [];
   const missingLines = company === "SWT" && calculatorStatus && calculatorStatus !== "ok";
-  if (validated === false || math?.status === "needs_review" || math?.status === "list_not_verified" || missingLines) {
+  const unvalidated = validatedOnSheet === true && validated === false;
+  if (unvalidated || math?.status === "needs_review" || math?.status === "list_not_verified" || missingLines) {
     flags.push("Needs review");
   }
   const underFloor = math?.status === "below_floor" || (math?.listVerified && math.charged != null && math.listPrice != null && Math.round(math.charged * 100) * 10 <= Math.round(math.listPrice * 100) * 9);
@@ -447,6 +449,7 @@ export function baselineBreakdown(row, calculator) {
     amounts,
     touched: kept,
     validated: Boolean(row.validated),
+    validatedOnSheet: row.validated_on_sheet === true,
     calculatorStatus,
   });
   if (quoteStatusLabel(job?.status)) draft.amounts.commission = 0;
@@ -472,6 +475,7 @@ export function baselineBreakdown(row, calculator) {
     notes: row.notes || "",
     sheetCommission: dollars(row.total_comm),
     sheetSale: dollars(row.job_total),
+    commissionChange: publicCommissionChange(row.commission_change),
     payroll: payrollDate(row),
     header: draft.header || header,
     lines: draft.lines || lines,
@@ -706,6 +710,7 @@ export function priceBreakdown(draft) {
   const flags = validatorFlags(math, {
     company: draft.company,
     validated: draft.validated,
+    validatedOnSheet: draft.validatedOnSheet === true,
     calculatorStatus: lines.length ? "ok" : draft.calculatorStatus,
   });
   if ((lines || []).some((line) => /Lump sum/i.test(line.flags || "")) && !flags.includes("Needs review")) flags.push("Needs review");
@@ -888,7 +893,9 @@ export function workflowFor(row, { response = null, flags = [], edit = null, sen
   const zohoConfirmed = row?.admin_approved !== false;
   const stage = accountingStage(row, { send: sentAt ? { sentAt } : null, response: currentResponse, adminMark });
   return {
-    validator: row?.validated ? "Validated" : "Not validated",
+    validator: row?.validated_on_sheet
+      ? (row?.validated ? "Validated" : "Not validated")
+      : (row?.admin_approved === false ? "Pending admin approval" : "Admin approved"),
     mikeEmail: undersold ? "not_sent" : "not_needed",
     sentToRepAt: sentAt,
     sentBy: send?.sentBy || "",
@@ -922,7 +929,8 @@ export function listJobs(store, filters = {}, approvals = null, edits = null) {
     const send = sendIsCurrent(item, approvals, edit);
     const response = repDecision(row, approvals);
     const adminMark = latestAdminMark(item, approvals);
-    const workflow = workflowFor(row, { response, flags: row.validated ? [] : ["Needs review"], edit, send, adminMark });
+    const review = row.validated_on_sheet && !row.validated ? ["Needs review"] : [];
+    const workflow = workflowFor(row, { response, flags: review, edit, send, adminMark });
     return {
       id,
       company: row.company,
@@ -936,7 +944,8 @@ export function listJobs(store, filters = {}, approvals = null, edits = null) {
       statusLabel: row.admin_approved === false ? "Pending admin approval" : "Admin approved",
       commission: dollars(row.total_comm),
       sale: dollars(row.job_total),
-      flags: [...(row.validated ? [] : ["Needs review"]), ...(row.quoteFlags || [])],
+      commissionChange: publicCommissionChange(row.commission_change),
+      flags: [...review, ...(row.quoteFlags || [])],
       stage: workflow.stage,
       workflow,
     };
@@ -961,6 +970,47 @@ function inPeriod(date, period) {
   return Boolean(date) && date >= period.start && date <= period.end;
 }
 
+function payoutWhen(row, payPeriod, paid) {
+  const explicit = periodFromPayCell(payPeriod, row?.year || row?.date_sold || "");
+  if (explicit) return { date: explicit.start, source: "pay_period", onSheet: true };
+  if (paid) return { date: paid, source: "paid", onSheet: true };
+  return null;
+}
+
+/**
+ * One payroll slice per payout when those payouts fall in different periods.
+ * A job whose payouts share one period still uses the job payroll date and the payable commission.
+ */
+export function payrollAllocations(row, commissionDollars) {
+  const jobWhen = payrollDate(row);
+  const slots = [
+    { part: "1st", cents: Number(row?.first_commission) || 0, period: row?.first_pay_period, date: row?.first_paid_date },
+    { part: "2nd", cents: Number(row?.second_commission) || 0, period: row?.second_pay_period, date: row?.second_paid_date },
+    { part: "3rd", cents: Number(row?.third_commission) || 0, period: row?.third_pay_period, date: row?.third_paid_date },
+  ].filter((slot) => slot.cents);
+  const placed = slots.map((slot) => ({ ...slot, when: payoutWhen(row, slot.period, slot.date) || jobWhen }));
+  const periodIds = new Set(placed.map((slot) => periodForDate(slot.when.date)?.start || slot.when.date || ""));
+  const target = Math.round((Number(commissionDollars) || 0) * 100);
+  if (placed.length < 2 || periodIds.size < 2) return [{ part: "", cents: target, when: jobWhen }];
+  const allocations = placed.map((slot) => ({ part: slot.part, cents: slot.cents, when: slot.when }));
+  const remainder = target - placed.reduce((sum, slot) => sum + slot.cents, 0);
+  if (remainder) allocations.push({ part: "", cents: remainder, when: jobWhen });
+  return allocations;
+}
+
+export function publicCommissionChange(change) {
+  if (!change || !Array.isArray(change.fields) || !change.fields.length) return null;
+  return {
+    at: change.at || "",
+    fields: change.fields.map((field) => ({
+      field: field.field,
+      label: field.label || field.field,
+      old: dollars(field.old),
+      new: dollars(field.new),
+    })),
+  };
+}
+
 export function buildPayroll(store, edits, period, today = denverToday()) {
   const selected = period?.start ? period : currentPeriod(today);
   const sources = { pay_period: 0, paid: 0, computed: 0, missing: 0 };
@@ -968,12 +1018,14 @@ export function buildPayroll(store, edits, period, today = denverToday()) {
   const jobs = [];
   for (const row of commissionRows(store)) {
     if (row.admin_approved === false) continue;
-    const when = payrollDate(row);
-    if (!inPeriod(when.date, selected)) continue;
-    sources[when.source] = (sources[when.source] || 0) + 1;
     const id = accountingJobId(row);
     const breakdown = overlayEdit(baselineBreakdown(row, null), edits?.jobs?.[id]);
-    const commission = payableCommission(row, breakdown);
+    const payable = payableCommission(row, breakdown);
+    const slices = payrollAllocations(row, payable).filter((slice) => inPeriod(slice.when.date, selected));
+    if (!slices.length) continue;
+    const when = slices[0].when;
+    const commission = round2(slices.reduce((sum, slice) => sum + slice.cents, 0) / 100);
+    sources[when.source] = (sources[when.source] || 0) + 1;
     const key = `${row.company}|${norm(row.rep)}`;
     const group = groups.get(key) || {
       rep: row.rep,
@@ -993,7 +1045,7 @@ export function buildPayroll(store, edits, period, today = denverToday()) {
       commission,
       date: when.date,
       dateSource: when.source,
-      dateSourceLabel: sourceLabel(when.source, when.onSheet),
+      dateSourceLabel: slices.map((slice) => slice.part).filter(Boolean).join(", ") || sourceLabel(when.source, when.onSheet),
       onSheet: when.onSheet !== false,
     };
     group.items.push(item);
@@ -1031,7 +1083,7 @@ export function buildPayroll(store, edits, period, today = denverToday()) {
 
 function sourceLabel(source, onSheet = true) {
   if (source === "pay_period") return "Pay period";
-  if (source === "paid") return "1st/2nd Pd Date";
+  if (source === "paid") return "1st/2nd/3rd Pd Date";
   if (!onSheet || source === "computed") return "period not set on sheet";
   return "No date";
 }
@@ -1039,7 +1091,7 @@ function sourceLabel(source, onSheet = true) {
 function dateSourceNote(sources) {
   const parts = [];
   if (sources.pay_period) parts.push(`${sources.pay_period} from the Pay Period column`);
-  if (sources.paid) parts.push(`${sources.paid} from 1ST PD DATE or Comm Paid`);
+  if (sources.paid) parts.push(`${sources.paid} from a payout date or Comm Paid`);
   if (sources.computed) parts.push(`${sources.computed} period not set on sheet`);
   if (sources.missing) parts.push(`${sources.missing} with no date`);
   if (!parts.length) return "No admin-approved commissions fall in this period.";

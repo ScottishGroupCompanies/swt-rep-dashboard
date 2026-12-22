@@ -87,6 +87,12 @@ function partsOf(row) {
       status: row.secondStatus || (row.secondPaid ? "paid" : "unpaid"),
       date: row.secondPaidDate || null,
     },
+    {
+      part: "3rd",
+      amount: row.thirdCommission,
+      status: row.thirdStatus || (row.thirdPaid ? "paid" : "unpaid"),
+      date: row.thirdPaidDate || null,
+    },
   ];
 }
 
