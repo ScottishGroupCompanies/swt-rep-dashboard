@@ -8,6 +8,7 @@ import * as accounting from "../functions/api/data/accounting.js";
 import * as dashboard from "../functions/api/data/dashboard.js";
 import * as approval from "../functions/api/data/approval.js";
 import * as commission from "../functions/api/ingest/commission.js";
+import * as quoteStatus from "../functions/api/ingest/quote-status.js";
 import * as ingest from "../functions/api/ingest/data.js";
 import { setClerkDepsForTests } from "../api/lib/clerk.js";
 import { runWithEnv } from "../api/lib/env.js";
@@ -38,6 +39,7 @@ const ROUTES = [
   ["/api/data/accounting", accounting],
   ["/api/ingest/data", ingest],
   ["/api/ingest/commission", commission],
+  ["/api/ingest/quote-status", quoteStatus],
 ];
 
 function memoryBucket() {
@@ -170,6 +172,7 @@ describe("pages functions", { concurrency: false }, () => {
       "/api/data/accounting",
       "/api/ingest/data",
       "/api/ingest/commission",
+      "/api/ingest/quote-status",
     ]);
     for (const [, routeModule] of ROUTES) assert.equal(typeof routeModule.onRequest, "function");
   });

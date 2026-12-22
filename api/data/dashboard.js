@@ -7,7 +7,8 @@ import { mergeSales } from "../../src/sales.js";
 import { buildDashboard, fullNameForKey } from "../../src/view.js";
 import { queryOf, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
-import { readApprovals, readCommission, readHistoryAll, readQuoteMatches, readSnapshot, writeQuoteMatches } from "../lib/store.js";
+import { readApprovals, readCommission, readHistoryAll, readQuoteMatches, readQuoteStatus, readSnapshot, writeQuoteMatches } from "../lib/store.js";
+import { attachJobQuoteStatus } from "../../src/quote-status.js";
 
 function emptySnapshot() {
   return {
@@ -68,7 +69,10 @@ export async function handle(req) {
   const hasHistory = ["swt", "ssg", "shi"].some((key) => history?.[key]?.jobs?.length);
   if (!snapshot && !hasHistory) {
     if (session.role === "rep") {
-      return attachApprovals(annotate(buildDashboard(emptySnapshot(), session, query, commissionStore), viewer), session, commissionStore, query, emptySnapshot());
+      return attachQuoteStatuses(
+        await attachApprovals(annotate(buildDashboard(emptySnapshot(), session, query, commissionStore), viewer), session, commissionStore, query, emptySnapshot()),
+        session,
+      );
     }
     return annotate({
       status: 200,
@@ -81,7 +85,28 @@ export async function handle(req) {
       },
     }, viewer);
   }
-  return attachApprovals(annotate(buildDashboard(mergeSales(snapshot || emptySnapshot(), history), session, query, commissionStore), viewer), session, commissionStore, query, snapshot);
+  return attachQuoteStatuses(
+    await attachApprovals(annotate(buildDashboard(mergeSales(snapshot || emptySnapshot(), history), session, query, commissionStore), viewer), session, commissionStore, query, snapshot),
+    session,
+  );
+}
+
+async function attachQuoteStatuses(result, session) {
+  const body = result?.body;
+  if (!body || result.status !== 200) return result;
+  if (isJennyName(session?.rep)) return result;
+  const company = String(body.company || "").toUpperCase();
+  if (company !== "SWT" && company !== "SSG") return result;
+  let stored = null;
+  try {
+    stored = await readQuoteStatus(company);
+  } catch {
+    stored = null;
+  }
+  const quotes = Array.isArray(stored?.quotes) ? stored.quotes : [];
+  if (Array.isArray(body.jobs)) body.jobs = body.jobs.map((job) => attachJobQuoteStatus(job, quotes));
+  if (Array.isArray(body.recent)) body.recent = body.recent.map((job) => attachJobQuoteStatus(job, quotes));
+  return result;
 }
 
 function mathRepName(session, query, snapshot, commissionStore) {

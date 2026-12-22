@@ -10,6 +10,7 @@ import accountingApi from "../api/data/accounting.js";
 import approvalApi from "../api/data/approval.js";
 import ingestData from "../api/ingest/data.js";
 import ingestCommission from "../api/ingest/commission.js";
+import ingestQuoteStatus from "../api/ingest/quote-status.js";
 
 const root = join(fileURLToPath(new URL("..", import.meta.url)), "public");
 const port = Number(process.env.PORT || 4173);
@@ -22,6 +23,7 @@ const routes = {
   "/api/data/accounting": accountingApi,
   "/api/ingest/data": ingestData,
   "/api/ingest/commission": ingestCommission,
+  "/api/ingest/quote-status": ingestQuoteStatus,
 };
 const types = {
   ".html": "text/html; charset=utf-8",

@@ -5,6 +5,16 @@ const COMMISSION_PATH = "sgc/commission.json";
 const APPROVAL_PATH = "sgc/approval-responses.json";
 const ACCOUNTING_PATH = "sgc/accounting-edits.json";
 const QUOTE_MATCH_PATH = "sgc/quote-matches.json";
+
+function quoteStatusPath(company) {
+  const key = String(company || "").trim().toLowerCase();
+  if (key !== "swt" && key !== "ssg") {
+    const error = new Error("Unknown company");
+    error.code = "BAD_COMPANY";
+    throw error;
+  }
+  return `sgc/quote-status-${key}.json`;
+}
 const HISTORY_KEYS = ["swt", "ssg", "shi"];
 
 export function historyPath(company) {
@@ -27,6 +37,7 @@ const memory = {
   approvals: null,
   accounting: null,
   quoteMatches: null,
+  quoteStatus: { swt: null, ssg: null },
   history: { swt: null, ssg: null, shi: null },
 };
 
@@ -48,6 +59,7 @@ export function resetMemoryStore() {
   memory.approvals = null;
   memory.accounting = null;
   memory.quoteMatches = null;
+  memory.quoteStatus = { swt: null, ssg: null };
   memory.history = { swt: null, ssg: null, shi: null };
 }
 
@@ -172,4 +184,23 @@ export async function writeQuoteMatches(snapshot) {
   }
   if (storageMode() !== "r2") unconfigured();
   await writeR2(QUOTE_MATCH_PATH, snapshot);
+}
+
+export async function readQuoteStatus(company) {
+  const key = String(company || "").trim().toLowerCase();
+  quoteStatusPath(company);
+  if (storageMode() === "memory") return memory.quoteStatus[key];
+  if (storageMode() !== "r2") unconfigured();
+  return readR2(quoteStatusPath(company));
+}
+
+export async function writeQuoteStatus(company, snapshot) {
+  const key = String(company || "").trim().toLowerCase();
+  const pathname = quoteStatusPath(company);
+  if (storageMode() === "memory") {
+    memory.quoteStatus[key] = snapshot;
+    return;
+  }
+  if (storageMode() !== "r2") unconfigured();
+  await writeR2(pathname, snapshot);
 }

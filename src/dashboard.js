@@ -298,7 +298,7 @@ function filteredSheetJobs(data) {
   const query = jobQuery.trim().toLowerCase();
   if (!query) return jobs;
   return jobs.filter((job) =>
-    [job.date, job.month, job.name, job.quote, job.rep, job.state, job.type, job.status, job.location]
+    [job.date, job.month, job.name, job.quote, job.rep, job.state, job.type, job.status, job.location, job.quoteStatus]
       .join("\n")
       .toLowerCase()
       .includes(query),
@@ -312,12 +312,18 @@ function salesJobsBlock(data) {
   const visible = readListVisible(id, jobs.length, limit);
   const body = jobs.length
     ? jobRows(jobs.slice(0, visible))
-    : `<tr><td colspan="7">${jobQuery.trim() ? "No jobs match this search." : "No jobs on this sheet year."}</td></tr>`;
-  return `<div class="scroll"><table class="jobs"><thead><tr><th>Date sold</th><th>Month sold</th><th>Job</th><th>${data.role === "admin" ? "Rep" : ""}</th><th>State</th><th>Type</th><th>Amount</th></tr></thead><tbody>${body}</tbody></table></div>${listFooter({ id, total: jobs.length, limit, noun: "jobs" })}`;
+    : `<tr><td colspan="8">${jobQuery.trim() ? "No jobs match this search." : "No jobs on this sheet year."}</td></tr>`;
+  return `<div class="scroll"><table class="jobs"><thead><tr><th>Date sold</th><th>Month sold</th><th>Job</th><th>${data.role === "admin" ? "Rep" : ""}</th><th>State</th><th>Type</th><th>Amount</th><th>Quote status</th></tr></thead><tbody>${body}</tbody></table></div>${listFooter({ id, total: jobs.length, limit, noun: "jobs" })}`;
+}
+
+function quoteStatusChip(job) {
+  if (!job?.quoteStatus) return "—";
+  const tone = job.quoteStatusTone === "sent" ? "quote-sent" : job.quoteStatusTone === "accepted" ? "quote-accepted" : "quote-other";
+  return `<span class="pill ${tone}">${esc(job.quoteStatus)}</span>`;
 }
 
 function jobRows(jobs) {
-  if (!jobs.length) return `<tr><td colspan="7">No jobs on this sheet year.</td></tr>`;
+  if (!jobs.length) return `<tr><td colspan="8">No jobs on this sheet year.</td></tr>`;
   return jobs
     .map((job) => {
       const pills = [
@@ -332,6 +338,7 @@ function jobRows(jobs) {
         <td>${esc(job.state)}</td>
         <td>${esc(job.type)} ${pills}</td>
         <td class="money">${money.format(job.amount)}</td>
+        <td>${quoteStatusChip(job)}</td>
       </tr>`;
     })
     .join("");
