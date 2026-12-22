@@ -10,6 +10,7 @@ const view = { company: null, year: null, rep: null, mode: "admin", commissionYe
 let careerRep = "";
 let careerCompany = "all";
 const VIEW_KEY = "sgc-dashboard-view";
+const HIDE_ADMIN_TOGGLE_FOR_JENNY = true;
 let demoRep = null;
 let current = null;
 let charts = [];
@@ -1455,7 +1456,7 @@ function signInProps() {
 function updateViewToggle(name, personalDemo) {
   const group = document.getElementById("viewSwitch");
   if (!group) return;
-  if (!name) {
+  if (!name || (HIDE_ADMIN_TOGGLE_FOR_JENNY && personalDemo)) {
     group.hidden = true;
     group.innerHTML = "";
     return;
@@ -1545,6 +1546,7 @@ async function enterFromClerkOnce() {
   if (!response.ok) return;
   demoRep = body.demoRep || null;
   view.mode = demoRep ? storedView() : "admin";
+  if (HIDE_ADMIN_TOGGLE_FOR_JENNY && String(demoRep || "").trim().toLowerCase() === "jenny") view.mode = "demo";
   hideClerkDenied();
   view.company = null;
   view.year = null;
@@ -1801,6 +1803,7 @@ document.body.addEventListener("click", (event) => {
   if (handleAccountingClick(event)) return;
   const dashboardView = event.target.closest("[data-dashboard-view]");
   if (dashboardView && demoRep) {
+    if (HIDE_ADMIN_TOGGLE_FOR_JENNY && current?.personalDemo) return;
     const next = dashboardView.dataset.dashboardView === "demo" ? "demo" : "admin";
     view.mode = next;
     rememberView(next);
