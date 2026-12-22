@@ -464,6 +464,7 @@ export function baselineBreakdown(row, calculator) {
     quoteStatusLabel: quoteStatusLabel(job?.status),
     listNote: listNoteFor(job, draft.lines || lines),
     quoteCheck: quoteCheck(row, job, { demo }),
+    priceVerdict: priceVerdict(draft.amounts, listNoteFor(job, draft.lines || lines)),
     mismatches: quoteMismatches(row, job, draft.amounts),
     dateSold: row.date_sold || "",
     validated: Boolean(row.validated),
@@ -518,6 +519,65 @@ function listNoteFor(job, lines) {
 
 function moneyText(value) {
   return `$${Number(value).toFixed(2)}`;
+}
+
+export function priceVerdict(amounts = {}, listNote = "") {
+  const charged = amounts.charged == null || amounts.charged === "" ? null : round2(amounts.charged);
+  const list = amounts.list == null || amounts.list === "" ? null : round2(amounts.list);
+  if (list == null || charged == null) {
+    return {
+      state: "no_list",
+      tone: "muted",
+      verdict: "Can't compare to list - needs review",
+      detail: listNote || "",
+      list,
+      charged,
+    };
+  }
+  const gap = round2(Math.abs(charged - list));
+  const pct = list ? round2((Math.abs(charged - list) / list) * 100) : 0;
+  if (Math.abs(charged - list) < 0.01) {
+    return { state: "at_list", tone: "muted", verdict: "At list price", detail: "", list, charged };
+  }
+  if (charged > list) {
+    return {
+      state: "oversold",
+      tone: "ok",
+      verdict: `Oversold by $${gap.toFixed(2)} (${pct}% above list)`,
+      detail: "",
+      list,
+      charged,
+    };
+  }
+  const floor = Math.round(charged * 100) * 10 <= Math.round(list * 100) * 9;
+  if (floor && amounts.managerApproved === true) {
+    return {
+      state: "approved",
+      tone: "ok",
+      verdict: "Undersold - approved by manager",
+      detail: `Undersold by $${gap.toFixed(2)} (${pct}% below list).`,
+      list,
+      charged,
+    };
+  }
+  if (floor) {
+    return {
+      state: "floor",
+      tone: "danger",
+      verdict: `Undersold by $${gap.toFixed(2)} (${pct}% below list) - needs Mike's written approval`,
+      detail: "",
+      list,
+      charged,
+    };
+  }
+  return {
+    state: "undersold",
+    tone: "warn",
+    verdict: `Undersold by $${gap.toFixed(2)} (${pct}% below list)`,
+    detail: "The commission is reduced by half the shortfall.",
+    list,
+    charged,
+  };
 }
 
 export function quoteCheck(row, job, { demo = false } = {}) {

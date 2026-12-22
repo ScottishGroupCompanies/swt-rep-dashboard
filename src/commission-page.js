@@ -130,24 +130,6 @@ function lineSize(line) {
   return bits.join(", ") || "—";
 }
 
-export function renderQuoteCheck(check) {
-  if (!check) return "";
-  const tone = check.state === "match" ? "ok" : check.state === "mismatch" ? "warn" : "muted";
-  const quoteTotal = check.quoteTotal == null ? "—" : money.format(check.quoteTotal);
-  const difference = check.difference == null ? "—" : money.format(check.difference);
-  const quoteBits = [check.quoteNumber, check.status].filter(Boolean).join(" · ");
-  return `<section class="quote-check ${tone}">
-    <h3>Quote check</h3>
-    <p class="quote-check-state">${esc(check.label || "")}</p>
-    <dl>
-      <div><dt>Sheet job total</dt><dd>${money.format(check.sheetTotal || 0)}</dd></div>
-      <div><dt>${String(check.label || "").includes("demo") || check.status === "demo" ? "Demo quote total" : "Zoho quote total"}</dt><dd>${quoteTotal}${quoteBits ? ` <span class="caption">${esc(quoteBits)}</span>` : ""}</dd></div>
-      <div><dt>Difference</dt><dd>${difference}</dd></div>
-    </dl>
-    <p>${esc(check.sentence || "")}</p>
-  </section>`;
-}
-
 export function renderCommissionMath(math) {
   if (!math) return "";
   if (math.company === "SSG" || math.source === "sheet") {
@@ -199,7 +181,7 @@ export function renderCommissionMath(math) {
       <div><dt>Manager approved</dt><dd>${math.managerApproved ? "Yes" : "No"}</dd></div>
       <div><dt>Paid by card</dt><dd>${math.paidByCard ? "Yes" : "No"}</dd></div>
       <div><dt>Tier rule</dt><dd>${esc(math.tierRule || "—")}</dd></div>
-    </dl>${renderQuoteCheck(math.quoteCheck)}${flags ? `<p class="sheet-flags">${flags}</p>` : ""}${warnings}${table}${math.note ? `<p class="caption">${esc(math.note)}</p>` : ""}`;
+    </dl>${flags ? `<p class="sheet-flags">${flags}</p>` : ""}${warnings}${table}${math.note ? `<p class="caption">${esc(math.note)}</p>` : ""}`;
 }
 
 function mathDropdown(math, label = "Show math") {

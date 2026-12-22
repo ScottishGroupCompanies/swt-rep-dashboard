@@ -247,6 +247,10 @@ test("commission math names the SWT tier and SSG sheet numbers", () => {
   assert.match(html, /Film Total/);
   assert.match(html, /Prestige 70/);
   assert.match(html, /Zoho quote/);
+  assert.equal(html.includes("Quote check"), false);
+  assert.equal(html.includes("Sheet vs"), false);
+  assert.equal(html.includes("Needs check"), false);
+  assert.equal(html.includes("before sending to rep"), false);
   assert.equal(html.includes("Dana"), false);
   assert.equal(html.includes("Amy"), false);
   assert.equal(html.includes("Blake"), false);

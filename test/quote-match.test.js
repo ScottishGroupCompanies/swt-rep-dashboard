@@ -29,6 +29,8 @@ test("a demo row with commission gets calculator math that matches Total Comm", 
   assert.equal(math.source, "demo");
   const html = renderCommissionMath(math);
   assert.match(html, /Zoho quote/);
+  assert.equal(html.includes("Quote check"), false);
+  assert.equal(html.includes("before sending to rep"), false);
   assert.match(html, /Prestige 70/);
   assert.match(html, /\$75\.00/);
   assert.equal(html.includes("Calculator lines are not available"), false);
@@ -204,11 +206,16 @@ test("quote check explains a match and a mismatch without a list dollar tag", ()
     },
   });
   assert.match(html, /Needs check/);
+  assert.match(html, />Open</);
+  assert.equal(html.includes("Send to rep"), false);
+  assert.equal(html.includes("Select all"), false);
   assert.equal(html.includes("Sheet total $"), false);
   assert.match(html, /Validate &amp; send to rep|Validate & send to rep/);
   const opened = renderAccountingPage({ tab: "jobs", job: { ...baselineBreakdown({ company: "SWT", rep: "Dana", client: "Sample", job_no: "WT-01022", zoho: "WT-01022", job_total: 2000000, total_comm: 0 }, { status: "ok", job: { quoteNumber: "WT-01022", status: "accepted", quoteAmount: 9706.66, commissionableAmount: 9333.33, lines: [], excludedLines: [], discountLines: [] } }), workflow: {} } });
   assert.match(opened, /Quote check/);
+  assert.match(opened, /Sheet vs Zoho quote/);
   assert.match(opened, /higher than the Zoho quote/);
+  assert.ok(opened.lastIndexOf(">Send to rep</button>") > opened.indexOf("Quote check"));
 });
 
 test("missing film and square footage stay visible on the breakdown", () => {

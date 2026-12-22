@@ -193,9 +193,19 @@ function breakdown(job, state = {}) {
       <label class="sheet-check${edited(fields, "amounts.paidByCard")}"><input data-path="amounts.paidByCard" type="checkbox" ${amounts.paidByCard ? "checked" : ""} /> Paid by card</label>
     </div>
     ${job.quoteStatusLabel ? `<p class="notice">${esc(job.quoteStatusLabel)}. No commission until the quote is accepted or invoiced.</p>` : ""}
-    ${quoteCheckBlock(job.quoteCheck)}
+    ${quoteCheckBlock(job.quoteCheck, job.priceVerdict)}
     <p class="caption">Sheet sale ${money.format(job.sheetSale || 0)} · Sheet commission ${money.format(job.sheetCommission || 0)}</p>
+    ${sendFooter(job)}
   </article>`;
+}
+
+function sendFooter(job) {
+  const flow = job.workflow || {};
+  if (flow.adminApproved) return "";
+  const canSend = flow.stage === "disputed" || !flow.sentToRepAt;
+  if (!canSend) return "";
+  const label = flow.stage === "disputed" ? "Re-send to rep" : "Send to rep";
+  return `<p class="sheet-actions send-footer"><button type="button" data-accounting-action="sent">${label}</button></p>`;
 }
 
 function when(iso) {
@@ -219,9 +229,9 @@ function workflowCard(job) {
   const mike = flow.mikeEmail === "not_sent"
     ? `<button type="button" data-accounting-action="mike" disabled aria-disabled="true">Send Mike email</button> <span class="caption">Not sent. Email is a later stage.</span>`
     : `<span class="caption">No Mike email for this job.</span>`;
-  const sent = flow.stage === "disputed" || !flow.sentToRepAt
-    ? `<button type="button" data-accounting-action="sent">${flow.stage === "disputed" ? "Re-send to rep" : "Send to rep"}</button>${flow.sentToRepAt ? ` <span class="caption">Last sent ${esc(when(flow.sentToRepAt))}${flow.sentBy ? ` by ${esc(flow.sentBy)}` : ""}</span>` : ""}`
-    : `Sent ${esc(when(flow.sentToRepAt))}${flow.sentBy ? ` by ${esc(flow.sentBy)}` : ""}`;
+  const sent = flow.sentToRepAt
+    ? `Sent ${esc(when(flow.sentToRepAt))}${flow.sentBy ? ` by ${esc(flow.sentBy)}` : ""}`
+    : "Not sent";
   let rep = "Waiting on the rep";
   if (flow.rep?.decision === "agree") rep = `Agreed ${when(flow.rep.at)}`;
   if (flow.rep?.decision === "dispute") rep = `Disputed ${when(flow.rep.at)}${flow.rep.note ? ` — ${flow.rep.note}` : ""}`;
@@ -242,21 +252,31 @@ function agreeNotice(jobs) {
   return `<p class="notice agree-notice">Rep agreed. ${esc(line)}</p>`;
 }
 
-function quoteCheckBlock(check) {
-  if (!check) return "";
-  const tone = check.state === "match" ? "ok" : check.state === "mismatch" ? "warn" : "muted";
-  const quoteTotal = check.quoteTotal == null ? "—" : money.format(check.quoteTotal);
-  const difference = check.difference == null ? "—" : money.format(check.difference);
-  const quoteBits = [check.quoteNumber, check.status].filter(Boolean).join(" · ");
+function quoteCheckBlock(check, verdict) {
+  if (!check && !verdict) return "";
+  const tone = verdict?.tone || "muted";
+  const quoteTotal = check?.quoteTotal == null ? "—" : money.format(check.quoteTotal);
+  const difference = check?.difference == null ? "—" : money.format(check.difference);
+  const quoteBits = [check?.quoteNumber, check?.status].filter(Boolean).join(" · ");
+  const sheetLabel = String(check?.label || "").includes("demo") || check?.status === "demo" ? "Demo quote total" : "Zoho quote total";
+  const sheetTitle = sheetLabel.startsWith("Demo") ? "Sheet vs demo quote" : "Sheet vs Zoho quote";
   return `<section class="quote-check ${tone}">
     <h3>Quote check</h3>
-    <p class="quote-check-state">${esc(check.label || "")}</p>
+    ${verdict ? `<p class="quote-verdict ${esc(verdict.tone || "muted")}">${esc(verdict.verdict || "")}</p>${verdict.detail ? `<p class="caption">${esc(verdict.detail)}</p>` : ""}` : ""}
     <dl>
-      <div><dt>Sheet job total</dt><dd>${money.format(check.sheetTotal || 0)}</dd></div>
-      <div><dt>${String(check.label || "").includes("demo") || check.status === "demo" ? "Demo quote total" : "Zoho quote total"}</dt><dd>${quoteTotal}${quoteBits ? ` <span class="caption">${esc(quoteBits)}</span>` : ""}</dd></div>
-      <div><dt>Difference</dt><dd>${difference}</dd></div>
+      <div><dt>List price</dt><dd>${verdict?.list == null ? "—" : money.format(verdict.list)}</dd></div>
+      <div><dt>Charged</dt><dd>${verdict?.charged == null ? "—" : money.format(verdict.charged)}</dd></div>
     </dl>
-    <p>${esc(check.sentence || "")}</p>
+    ${check ? `<section class="quote-sheet">
+      <h4>${esc(sheetTitle)}</h4>
+      <p class="quote-check-state">${esc(check.label || "")}</p>
+      <dl>
+        <div><dt>Sheet job total</dt><dd>${money.format(check.sheetTotal || 0)}</dd></div>
+        <div><dt>${esc(sheetLabel)}</dt><dd>${quoteTotal}${quoteBits ? ` <span class="caption">${esc(quoteBits)}</span>` : ""}</dd></div>
+        <div><dt>Difference</dt><dd>${difference}</dd></div>
+      </dl>
+      <p>${esc(check.sentence || "")}</p>
+    </section>` : ""}
   </section>`;
 }
 
@@ -271,11 +291,9 @@ function stageTabs(state) {
 function jobTable(list, stage) {
   const jobs = list?.jobs || [];
   if (!jobs.length) return `<p class="notice">No commission jobs in this stage.</p>`;
-  const selectable = stage === "validate" || stage === "disputed";
-  return `${selectable ? `<p class="sheet-actions"><label><input type="checkbox" data-accounting-select-all /> Select all</label><button type="button" data-accounting-action="send-selected">${stage === "disputed" ? "Re-send selected" : "Send selected to rep"}</button></p>` : ""}<div class="scroll"><table class="jobs"><thead><tr>
-    ${selectable ? "<th></th>" : ""}<th>Rep</th><th>Company</th><th>Customer</th><th>Zoho</th><th>Status</th><th>Date sold</th><th>Commission</th><th></th>
+  return `<div class="scroll"><table class="jobs"><thead><tr>
+    <th>Rep</th><th>Company</th><th>Customer</th><th>Zoho</th><th>Status</th><th>Date sold</th><th>Commission</th><th></th>
   </tr></thead><tbody>${jobs.map((job) => `<tr>
-    ${selectable ? `<td><input type="checkbox" data-accounting-pick="${esc(job.id)}" /></td>` : ""}
     <td>${esc(job.demo ? `${job.rep} (demo)` : job.rep)}</td>
     <td>${esc(job.company)}</td>
     <td>${esc(job.customer || "—")}</td>
@@ -283,7 +301,7 @@ function jobTable(list, stage) {
     <td>${esc(job.workflow?.validator || job.statusLabel)}${job.needsCheck ? ` <span class="pill warn" title="${esc(job.quoteCheck?.sentence || "Needs check")}">Needs check</span>` : ""}${job.quoteStatusLabel ? ` <span class="pill muted">${esc(job.quoteStatusLabel)}</span>` : ""}${job.workflow?.rep?.decision === "dispute" && job.workflow.rep.note ? ` <span class="caption">${esc(job.workflow.rep.note)}</span>` : ""}${job.math ? ` <span class="caption">List ${job.math.list == null ? esc(job.math.listNote || "not verified") : money.format(job.math.list)} · Charged ${money.format(job.math.charged || 0)}</span>` : ""}</td>
     <td>${esc(job.dateSold || "—")}</td>
     <td class="money">${money.format(job.commission || 0)}</td>
-    <td>${selectable ? `<button type="button" data-accounting-send="${esc(job.id)}">${stage === "disputed" ? "Re-send" : "Send to rep"}</button> ` : ""}<button type="button" data-accounting-job="${esc(job.id)}">Open</button></td>
+    <td><button type="button" data-accounting-job="${esc(job.id)}">Open</button></td>
   </tr>`).join("")}</tbody></table></div>`;
 }
 

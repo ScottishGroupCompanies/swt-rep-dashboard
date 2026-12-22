@@ -141,7 +141,6 @@ export function mathFromCalculator(row, calculator) {
     paidByCard: summary.paidByCard === true,
     listNote: job.listNote || "",
     quoteStatusLabel: job.quoteStatusLabel || "",
-    quoteCheck: job.quoteCheck || null,
     mismatches: [],
     flags,
     warnings: [...new Set([...(job.listNote ? [job.listNote] : []), ...(job.quoteStatusLabel ? [job.quoteStatusLabel] : []), ...warnings])],

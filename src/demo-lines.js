@@ -106,29 +106,36 @@ function fixtureCommission(fixture) {
   return math?.commission ?? null;
 }
 
+const DEMO_SCENES = {
+  "WT-03725": { price: "oversold", quote: "match" },
+  "WT-03726": { price: "at_list", quote: "match" },
+  "WT-03727": { price: "undersold", quote: "mismatch" },
+  "WT-03728": { price: "no_list", quote: "match" },
+  "WT-03729": { price: "undersold", quote: "match" },
+  "WT-03730": { price: "floor", quote: "match" },
+  "WT-03724": { price: "floor_approved", quote: "match" },
+};
+
 function generatedFixture(row) {
   const commission = dollars(row?.total_comm) ?? 0;
   const sale = dollars(row?.job_total);
-  let charged;
-  let list;
-  if (commission > 0) {
-    charged = round2(commission / DEMO_RATE);
-    list = charged;
-  } else {
-    charged = sale && sale > 0 ? sale : 100;
-    list = round2(charged / 0.8);
-  }
+  const quote = demoQuoteKey(`${row?.zoho || ""} ${row?.job_no || ""}`);
+  const scene = DEMO_SCENES[quote] || { price: "at_list", quote: "match" };
+  const sheet = sale && sale > 0 ? sale : (commission > 0 ? round2((commission / DEMO_RATE) * 1.04) : 100);
+  const quoteAmount = scene.quote === "mismatch" ? round2(sheet * 0.92) : sheet;
+  const charged = round2(quoteAmount / 1.04);
+  const fee = round2(quoteAmount - charged);
+  let list = charged;
+  if (scene.price === "oversold") list = round2(charged * 0.9);
+  if (scene.price === "undersold") list = round2(charged / 0.95);
+  if (scene.price === "floor" || scene.price === "floor_approved") list = round2(charged / 0.85);
+  if (scene.price === "no_list") list = null;
   const first = round2(charged * 0.6);
   const second = round2(charged - first);
-  const fee = round2(charged * 0.04);
   const location = String(row?.loc || "CO - Denver");
-  return {
-    location,
-    quoteAmount: round2(charged + fee),
-    listAmount: list,
-    commissionableAmount: charged,
-    rate: DEMO_RATE,
-    lines: [
+  const lines = scene.price === "no_list"
+    ? [film({ itemName: "Labor only install", description: "Shop floor lump sum install", film: "Labor only", sellPerSf: null, pricingGroup: null, sf: null, price: charged, list: null, lump: true })]
+    : [
       film({
         itemName: "Window Film",
         description: "Office 36x48 (2) Prestige 70",
@@ -137,7 +144,7 @@ function generatedFixture(row) {
         pricingGroup: 4,
         sf: 24,
         price: first,
-        list: commission > 0 ? first : round2(first / 0.8),
+        list: list == null ? null : round2(list * 0.6),
       }),
       film({
         itemName: "Window Film",
@@ -147,13 +154,22 @@ function generatedFixture(row) {
         pricingGroup: 5,
         sf: 24,
         price: second,
-        list: commission > 0 ? second : round2(list - round2(first / 0.8)),
+        list: list == null ? null : round2(list - round2(list * 0.6)),
       }),
-    ],
+    ];
+  return {
+    location,
+    quoteAmount,
+    listAmount: list,
+    commissionableAmount: charged,
+    rate: DEMO_RATE,
+    commission,
+    managerApproved: scene.price === "floor_approved",
+    lines,
     listDetail: {
       bulkDiscountRate: 0,
       bulkDiscount: 0,
-      bulkDiscountBase: list,
+      bulkDiscountBase: list || charged,
       highestPricingGroup: 5,
       bulkDiscountThreshold: 500,
     },
@@ -175,7 +191,9 @@ function chosenFixture(row) {
   const quote = demoQuoteKey(`${row?.zoho || ""} ${row?.job_no || ""}`);
   const named = FIXTURES[quote];
   const sheetCommission = dollars(row?.total_comm);
-  if (named && (sheetCommission == null || Math.abs((fixtureCommission(named) ?? 0) - sheetCommission) < 0.02)) return { quote: quote || "DEMO", fixture: named };
+  const sheetSale = dollars(row?.job_total);
+  const namedFits = named && (sheetCommission == null || Math.abs((fixtureCommission(named) ?? 0) - sheetCommission) < 0.02) && (sheetSale == null || Math.abs(named.quoteAmount - sheetSale) < 0.02 || Math.abs(named.commissionableAmount - sheetSale) < 0.02);
+  if (namedFits) return { quote: quote || "DEMO", fixture: named };
   return { quote: quote || demoQuoteKey(row?.client) || "DEMO", fixture: generatedFixture(row) };
 }
 
@@ -202,7 +220,8 @@ export function demoCalculatorJob(row) {
       listAmount: fixture.listAmount,
       commissionableAmount: fixture.commissionableAmount,
       rate: fixture.rate,
-      managerApproved: false,
+      commission: fixture.commission ?? fixtureCommission(fixture),
+      managerApproved: fixture.managerApproved === true,
       paidByCreditCard: false,
       lines: fixture.lines,
       listDetail: fixture.listDetail,

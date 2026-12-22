@@ -754,6 +754,41 @@ async function refreshAccounting() {
   if (current) render(current);
 }
 
+async function sendOpenedJob(button) {
+  const quote = accounting.job?.header?.zoho || accounting.job?.jobNo || "Job";
+  try {
+    const response = await fetch(`/api/data/accounting?${accountingParams(new URLSearchParams())}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", ...(await clerkHeaders()) },
+      body: JSON.stringify({ job: accounting.jobId, action: "sent-to-rep" }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      accounting.error = body.error || "The send could not be saved.";
+      if (button) {
+        button.disabled = false;
+        button.textContent = accounting.job?.workflow?.stage === "disputed" ? "Re-send to rep" : "Send to rep";
+      }
+      if (current) render(current);
+      return;
+    }
+    accounting.error = "";
+    accounting.job = null;
+    accounting.jobId = "";
+    accounting.stage = "waiting";
+    showApprovalToast(`${quote} sent to rep`);
+    await refreshAccounting();
+  } catch {
+    accounting.error = "The send could not be saved.";
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Send to rep";
+    }
+    if (current) render(current);
+  }
+}
+
 async function postAccounting(payload) {
   const response = await fetch(`/api/data/accounting?${accountingParams(new URLSearchParams())}`, {
     method: "POST",
@@ -813,20 +848,6 @@ function handleAccountingClick(event) {
     accounting.job = null;
     accounting.jobId = "";
     void refreshAccounting();
-    return true;
-  }
-  const sendOne = event.target.closest("[data-accounting-send]");
-  if (sendOne) {
-    void postAccounting({ job: sendOne.dataset.accountingSend, action: "sent-to-rep" }).then(() => {
-      accounting.job = null;
-      accounting.jobId = "";
-      void refreshAccounting();
-    });
-    return true;
-  }
-  const selectAll = event.target.closest("[data-accounting-select-all]");
-  if (selectAll && event.type === "change") {
-    for (const box of document.querySelectorAll("[data-accounting-pick]")) box.checked = selectAll.checked;
     return true;
   }
   const filter = event.target.closest("[data-accounting-filter]");
@@ -894,12 +915,11 @@ function handleAccountingClick(event) {
     return true;
   }
   if (action === "sent" && accounting.jobId) {
-    void postAccounting({ job: accounting.jobId, action: "sent-to-rep" });
-    return true;
-  }
-  if (action === "send-selected") {
-    const jobs = [...document.querySelectorAll("[data-accounting-pick]:checked")].map((box) => box.dataset.accountingPick);
-    if (jobs.length) void postAccounting({ action: "sent-to-rep", jobs }).then(() => refreshAccounting());
+    const button = event.target.closest("[data-accounting-action]");
+    if (!button || button.disabled) return true;
+    button.disabled = true;
+    button.textContent = "Sending...";
+    void sendOpenedJob(button);
     return true;
   }
   if (action === "mike") return true;
