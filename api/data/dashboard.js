@@ -1,8 +1,9 @@
 import { attachApprovalResponses } from "../../src/approval.js";
-import { commissionView, isJennyName } from "../../src/approved-commissions.js";
+import { commissionView, isJennyName, rowsForRep } from "../../src/approved-commissions.js";
+import { attachApprovalMath, attachCommissionMath } from "../../src/commission-math.js";
 import { COMPANIES, companyLabel } from "../../src/reps.js";
 import { mergeSales } from "../../src/sales.js";
-import { buildDashboard } from "../../src/view.js";
+import { buildDashboard, fullNameForKey } from "../../src/view.js";
 import { queryOf, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
 import { readApprovals, readCommission, readHistoryAll, readSnapshot } from "../lib/store.js";
@@ -66,7 +67,7 @@ export async function handle(req) {
   const hasHistory = ["swt", "ssg", "shi"].some((key) => history?.[key]?.jobs?.length);
   if (!snapshot && !hasHistory) {
     if (session.role === "rep") {
-      return attachApprovals(annotate(buildDashboard(emptySnapshot(), session, query, commissionStore), viewer));
+      return attachApprovals(annotate(buildDashboard(emptySnapshot(), session, query, commissionStore), viewer), session, commissionStore, query, emptySnapshot());
     }
     return annotate({
       status: 200,
@@ -79,11 +80,28 @@ export async function handle(req) {
       },
     }, viewer);
   }
-  return attachApprovals(annotate(buildDashboard(mergeSales(snapshot || emptySnapshot(), history), session, query, commissionStore), viewer));
+  return attachApprovals(annotate(buildDashboard(mergeSales(snapshot || emptySnapshot(), history), session, query, commissionStore), viewer), session, commissionStore, query, snapshot);
 }
 
-async function attachApprovals(result) {
-  const approval = result?.body?.commission?.approval;
+function mathRepName(session, query, snapshot, commissionStore) {
+  if (session?.role === "rep" && session.rep) return session.rep;
+  if (session?.role === "admin" && query?.rep) {
+    const fromSales = fullNameForKey(snapshot, String(query.rep));
+    if (fromSales) return fromSales;
+    const key = String(query.rep).trim().toLowerCase();
+    const match = (commissionStore?.reps || []).find((entry) => String(entry?.rep || "").trim().toLowerCase() === key || String(entry?.rep || "").trim().toLowerCase().startsWith(`${key} `));
+    return match?.rep || "";
+  }
+  return "";
+}
+
+async function attachApprovals(result, session, commissionStore, query, snapshot) {
+  const commission = result?.body?.commission;
+  if (!commission || commission.status !== "ready") return result;
+  const rep = mathRepName(session, query, snapshot, commissionStore);
+  const rows = rep ? rowsForRep(commissionStore, rep) : [];
+  if (rep && commission.scope !== "all") await attachCommissionMath(commission, rows);
+  const approval = commission.approval;
   if (!approval?.open || !Array.isArray(approval.items) || !approval.items.length) return result;
   let stored = null;
   try {
@@ -91,7 +109,7 @@ async function attachApprovals(result) {
   } catch {
     stored = null;
   }
-  approval.items = attachApprovalResponses(approval.items, stored);
+  approval.items = await attachApprovalMath(attachApprovalResponses(approval.items, stored), rows, rep);
   return result;
 }
 

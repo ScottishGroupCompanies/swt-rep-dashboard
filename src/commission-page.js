@@ -96,6 +96,69 @@ function approvalBreakdown(lines) {
     .join("")}</dl>`;
 }
 
+function shownNumber(value) {
+  if (value == null || value === "") return "—";
+  return esc(value);
+}
+
+function shownMoney(value) {
+  if (value == null || value === "") return "—";
+  return money.format(value);
+}
+
+function rateText(rate) {
+  if (rate == null || rate === "") return "—";
+  return `${esc(roundRate(rate))}%`;
+}
+
+function roundRate(rate) {
+  return Math.round(Number(rate) * 10000) / 100;
+}
+
+function percentText(value) {
+  if (value == null || value === "") return "—";
+  const amount = Number(value);
+  const sign = amount > 0 ? "+" : "";
+  return `${sign}${esc(amount)}%`;
+}
+
+export function renderCommissionMath(math) {
+  if (!math) return "";
+  if (math.company === "SSG" || math.source === "sheet") {
+    return `<dl class="approval-math commission-math">
+      <div><dt>Sale</dt><dd>${shownMoney(math.sale)}</dd></div>
+      <div><dt>Rate</dt><dd>${rateText(math.rate)}</dd></div>
+      <div><dt>Commission</dt><dd>${shownMoney(math.commission)}</dd></div>
+    </dl>${math.note ? `<p class="caption">${esc(math.note)}</p>` : ""}`;
+  }
+  const lines = math.lines || [];
+  const table = lines.length
+    ? `<div class="scroll"><table class="jobs approval-lines"><thead><tr><th>Room</th><th>Film</th><th>Sq. Ft.</th><th>Price</th><th>List</th></tr></thead><tbody>${lines.map((line) => `<tr>
+        <td>${esc(line.room || "—")}</td>
+        <td>${esc(line.film || line.itemName || "—")}</td>
+        <td>${shownNumber(line.sqft)}</td>
+        <td>${shownMoney(line.price)}</td>
+        <td>${shownMoney(line.listPrice)}</td>
+      </tr>`).join("")}</tbody></table></div>`
+    : "";
+  return `<dl class="approval-math commission-math">
+      <div><dt>Charged (pre-fee)</dt><dd>${shownMoney(math.charged)}</dd></div>
+      <div><dt>List with bulk discount</dt><dd>${shownMoney(math.list)}</dd></div>
+      <div><dt>Bulk discount</dt><dd>${shownMoney(math.bulkDiscount)}</dd></div>
+      <div><dt>Over / under list</dt><dd>${percentText(math.overUnderPercent)}</dd></div>
+      <div><dt>Tier rule</dt><dd>${esc(math.tierRule || "—")}</dd></div>
+      <div><dt>Manager approval</dt><dd>${math.managerApproved ? "Yes" : "No"}</dd></div>
+      <div><dt>Card fee</dt><dd>${math.cardFee ? shownMoney(math.cardFee) : "None"}</dd></div>
+      <div><dt>Rate</dt><dd>${rateText(math.rate)}</dd></div>
+      <div><dt>Commission</dt><dd>${shownMoney(math.commission)}</dd></div>
+    </dl>${table}${math.note ? `<p class="caption">${esc(math.note)}</p>` : ""}`;
+}
+
+function mathDropdown(math, label = "Show math") {
+  if (!math) return "";
+  return `<details class="math-drop"><summary>${esc(label)}</summary>${renderCommissionMath(math)}</details>`;
+}
+
 function approvalResult(response) {
   if (!response || (response.decision !== "agree" && response.decision !== "dispute")) return "";
   const word = response.decision === "dispute" ? "You disputed" : "You agreed";
@@ -124,6 +187,7 @@ function approvalItemCard(item) {
       </div>
     </div>
     ${approvalBreakdown(item.breakdown)}
+    ${mathDropdown(item.math, "Show math")}
     ${approvalResult(response)}
     <label class="approval-note-label">Note <span>(optional)</span>
       <textarea data-approval-note maxlength="1000" rows="2" placeholder="Add a note if you want">${esc(response?.note || "")}</textarea>
@@ -139,13 +203,31 @@ function approvalItemCard(item) {
 export function renderApprovalSection(approval, options = {}) {
   if (!approval) return "";
   const reset = options.reset ? `<button type="button" data-approval-reset>Reset demo</button>` : "";
-  const head = `<div class="section-head"><h2>Approve</h2>${reset}</div>`;
-  const caption = `<p class="caption">Review each commission and agree or dispute. Nothing here is in your totals until accounting marks it admin approved.</p>`;
   const items = approval.items || [];
-  if (!items.length) {
-    return `<section class="card" id="approve">${head}${caption}<p class="notice">Nothing waiting for your approval.</p></section>`;
+  const count = items.length;
+  const open = options.open ?? count > 0;
+  const toggle = `<button type="button" class="section-toggle approval-toggle" data-collapse="approve" aria-expanded="${open ? "true" : "false"}">Approve (${count} waiting)</button>`;
+  const head = `<div class="section-head">${toggle}${reset}</div>`;
+  const caption = `<p class="caption">Review each commission and agree or dispute. Nothing here is in your totals until accounting marks it admin approved.</p>`;
+  if (!count) {
+    return `<section class="card collapsed" id="approve">${head}<p class="notice">Nothing waiting for your approval.</p></section>`;
   }
-  return `<section class="card" id="approve">${head}${caption}<div class="approval-list">${items.map(approvalItemCard).join("")}</div><p class="approval-error" data-approval-reset-error role="alert" hidden></p></section>`;
+  if (!open) return `<section class="card collapsed" id="approve">${head}</section>`;
+  const pageSize = 2;
+  const pages = Math.max(1, Math.ceil(count / pageSize));
+  const page = Math.min(Math.max(0, Number(options.page) || 0), pages - 1);
+  const start = page * pageSize;
+  const shown = items.slice(start, start + pageSize);
+  const from = start + 1;
+  const to = start + shown.length;
+  const pager = count > pageSize
+    ? `<div class="approval-pager">
+        <button type="button" data-approval-page="prev" ${page === 0 ? "disabled" : ""}>Previous</button>
+        <span class="list-status">${from}–${to} of ${count}</span>
+        <button type="button" data-approval-page="next" ${page >= pages - 1 ? "disabled" : ""}>Next</button>
+      </div>`
+    : `<p class="list-status">${from}–${to} of ${count}</p>`;
+  return `<section class="card" id="approve">${head}${caption}<div class="approval-list">${shown.map(approvalItemCard).join("")}</div>${pager}<p class="approval-error" data-approval-reset-error role="alert" hidden></p></section>`;
 }
 
 export function applyCommissionYear(commission, year) {
@@ -204,7 +286,7 @@ function commissionTable(rows, listId) {
         <td>${payoutCell(row.secondCommission, row.secondStatus, row.secondPaidDate)}</td>
         <td>${row.validated ? `<span class="pill ok">Yes</span>` : `<span class="pill muted">No</span>`}</td>
         <td>${esc(row.notes || "")}</td>
-      </tr>`,
+      </tr>${row.math ? `<tr class="math-row"><td colspan="11">${mathDropdown(row.math)}</td></tr>` : ""}`,
     )
     .join("")}</tbody></table></div>${listFooter({ id: listId, total: rows.length, limit, noun: "rows" })}</div>`;
 }
@@ -346,7 +428,7 @@ function monthJobRows(summary, showRep) {
         <td>${esc(row.date || "—")}</td>
         <td>${esc(row.payPeriod || "—")}${row.payPeriodOnSheet === false ? `<div class="caption">period not set on sheet</div>` : ""}</td>
         <td class="money">${money.format(row.totalComm || 0)}</td>
-      </tr>`,
+      </tr>${row.math ? `<tr class="math-row"><td colspan="${showRep ? 8 : 7}">${mathDropdown(row.math)}</td></tr>` : ""}`,
     )
     .join("")}</tbody></table></div>`;
 }

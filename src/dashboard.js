@@ -15,6 +15,7 @@ let charts = [];
 let requestId = 0;
 let rendering = false;
 let jobQuery = "";
+let approvalPage = 0;
 const accounting = {
   tab: "jobs",
   company: "all",
@@ -769,7 +770,7 @@ async function postAccounting(payload) {
 }
 
 function blankLine() {
-  return { kind: "film", room: "", exposure: "", frame: "", pane: "", film: "", width: "", height: "", qty: "", sqft: "", price: "", listPrice: "", description: "" };
+  return { kind: "film", room: "", exposure: "", frame: "", pane: "", film: "", itemName: "", description: "", width: "", height: "", qty: "", sqft: "", sellPerSf: "", price: "", listPrice: "", pricingGroup: "", flags: "" };
 }
 
 function handleAccountingClick(event) {
@@ -986,7 +987,15 @@ function render(data) {
 }
 
 function approvalSection(data) {
-  return renderApprovalSection(data?.commission?.approval, { reset: Boolean(data?.personalDemo) });
+  const approval = data?.commission?.approval;
+  const count = approval?.items?.length || 0;
+  const open = openApproval(count);
+  return renderApprovalSection(approval, { reset: Boolean(data?.personalDemo), open, page: approvalPage });
+}
+
+function openApproval(count) {
+  if (count <= 0) return false;
+  return isSectionOpen("approve", count, Number.MAX_SAFE_INTEGER);
 }
 
 function commissionPage(data) {
@@ -1597,6 +1606,13 @@ document.body.addEventListener("click", (event) => {
   const approvalReset = event.target.closest("[data-approval-reset]");
   if (approvalReset) {
     void resetDemoApprovals();
+    return;
+  }
+  const approvalPageButton = event.target.closest("[data-approval-page]");
+  if (approvalPageButton && !approvalPageButton.disabled) {
+    approvalPage += approvalPageButton.dataset.approvalPage === "next" ? 1 : -1;
+    if (approvalPage < 0) approvalPage = 0;
+    refreshCommission();
     return;
   }
   if (handleListClick(event)) return;

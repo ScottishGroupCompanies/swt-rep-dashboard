@@ -15,6 +15,7 @@ import {
   workflowFor,
 } from "../../src/accounting.js";
 import { isJennyName } from "../../src/approved-commissions.js";
+import { demoCalculatorJob } from "../../src/demo-lines.js";
 import { fetchCalculatorJob } from "../../src/swt-calculator.js";
 import { queryOf, readJson, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
@@ -32,6 +33,8 @@ async function loadStore() {
 
 async function calculatorFor(row) {
   if (row.company !== "SWT") return { status: "ssg", job: null, quote: "" };
+  const demo = demoCalculatorJob(row);
+  if (demo) return demo;
   const quote = calculatorQuote(row);
   if (!quote) return { status: "not_found", job: null, quote: "" };
   return fetchCalculatorJob(quote);

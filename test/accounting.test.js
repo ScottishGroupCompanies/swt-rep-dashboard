@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { handle as accountingApi } from "../api/data/accounting.js";
+import { setCalculatorFetchForTests } from "../src/swt-calculator.js";
 import { lookupClerkUser, setClerkDepsForTests } from "../api/lib/clerk.js";
 import { resetMemoryStore, writeCommission } from "../api/lib/store.js";
 import {
   accountingJobId,
   applySubmission,
   baselineBreakdown,
+  parseOpening,
   buildPayroll,
   currentPeriod,
   listJobs,
@@ -17,6 +19,7 @@ import {
   swtRate,
 } from "../src/accounting.js";
 import { mergeCommissionSnapshots, prepareCommissionSnapshot } from "../src/approved-commissions.js";
+import { demoCalculatorJob } from "../src/demo-lines.js";
 import { renderAccountingPage, showAccountingNav } from "../src/accounting-page.js";
 
 process.env.DATA_STORE = "memory";
@@ -216,6 +219,109 @@ test("payroll counts only admin-approved jobs in the period, with company subtot
   assert.equal(listed.jobs[0].id, accountingJobId(rows[0]));
 });
 
+test("calculator lines fill film, size, price, list, and the bulk discount", () => {
+  assert.deepEqual(parseOpening("Office 36x48 (2)"), { room: "Office", width: 36, height: 48, qty: 2 });
+  assert.deepEqual(parseOpening("Prestige 70"), { room: "", width: "", height: "", qty: "" });
+  const job = baselineBreakdown(row(), {
+    status: "ok",
+    quote: "WT-01000",
+    job: {
+      customer: "Northwind Sample",
+      listAmount: 900,
+      commissionableAmount: 1000,
+      quoteAmount: 1040,
+      rate: 0.07,
+      lines: [{
+        itemName: "Window Film",
+        description: "Office 36x48 (2) Prestige 70",
+        film: "Prestige 70",
+        catalogProduct: "3M Prestige 70",
+        sellPerSf: 14,
+        pricingGroup: 4,
+        sf: 24,
+        quoteLineAmount: 336,
+        listAmount: 336,
+        removal: false,
+        cBond: false,
+        french: false,
+        lump: false,
+      }, {
+        itemName: "Film Removal",
+        description: "Lobby 48x72 existing film",
+        film: "",
+        catalogProduct: "Removal",
+        sellPerSf: 1.25,
+        pricingGroup: 4,
+        sf: 24,
+        quoteLineAmount: 30,
+        listAmount: 30,
+        removal: true,
+        cBond: true,
+        french: true,
+        lump: true,
+      }],
+      listDetail: {
+        bulkDiscountRate: 0.05,
+        bulkDiscount: 18.3,
+        bulkDiscountBase: 366,
+        highestPricingGroup: 4,
+        bulkDiscountThreshold: 0,
+      },
+      excludedLines: [],
+      discountLines: [],
+    },
+  });
+  const film = job.lines[0];
+  assert.equal(film.film, "Prestige 70");
+  assert.equal(film.itemName, "Window Film");
+  assert.equal(film.description, "Office 36x48 (2) Prestige 70");
+  assert.equal(film.room, "Office");
+  assert.equal(film.width, 36);
+  assert.equal(film.height, 48);
+  assert.equal(film.qty, 2);
+  assert.equal(film.sqft, 24);
+  assert.equal(film.sellPerSf, 14);
+  assert.equal(film.price, 336);
+  assert.equal(film.listPrice, 336);
+  assert.equal(film.pricingGroup, "4");
+  assert.equal(job.lines[1].film, "Removal");
+  assert.equal(job.lines[1].flags, "Removal, French panes, C-Bond, Lump sum");
+  assert.equal(job.lines[1].room, "Lobby");
+  const other = job.lines.find((line) => line.kind === "other");
+  assert.equal(other.film, "Bulk discount");
+  assert.equal(other.price, -18.3);
+  assert.match(other.description, /5% bulk discount/);
+  assert.match(other.description, /group 4/);
+  assert.equal(job.amounts.other, -18.3);
+  assert.equal(job.amounts.list, 900);
+  const html = renderAccountingPage({ tab: "jobs", company: "all", rep: "all", status: "all", q: "", job });
+  assert.match(html, /Prestige 70/);
+  assert.match(html, /\$\/SF/);
+  assert.match(html, /Bulk discount/);
+  assert.match(html, /French panes/);
+});
+
+test("Jenny demo quotes open with fake film lines", () => {
+  for (const quote of ["WT-03725", "WT-03726", "WT-03727", "WT-03728"]) {
+    const sample = row({
+      rep: "Jenny",
+      client: "Demo Shop",
+      job_no: quote,
+      zoho: quote,
+      admin_approved: false,
+    });
+    const calculator = demoCalculatorJob(sample);
+    assert.equal(calculator.status, "demo");
+    const job = baselineBreakdown(sample, calculator);
+    assert.ok(job.lines.some((line) => line.film && line.film !== "Bulk discount"));
+    assert.ok(job.lines.some((line) => line.room || line.flags.includes("Lump sum")));
+    const html = renderAccountingPage({ tab: "jobs", company: "all", rep: "all", status: "all", q: "", job });
+    assert.match(html, /Demo line items/);
+    assert.match(html, new RegExp(job.lines[0].film));
+  }
+  assert.equal(demoCalculatorJob(row({ zoho: "WT-03725", job_no: "WT-03725" })), null);
+});
+
 test("the breakdown page labels the paper sheet and a demo rep", () => {
   const html = renderAccountingPage({
     tab: "jobs",
@@ -358,6 +464,10 @@ test("Jenny's demo view keeps the accounting tab and opens only her demo rows", 
   assert.equal(opened.status, 200);
   assert.equal(opened.body.demoView, true);
   assert.equal(opened.body.job.header.zoho, "WT-03725");
+  assert.equal(opened.body.job.calculator.status, "demo");
+  assert.equal(opened.body.job.lines[0].film, "Prestige 70");
+  assert.equal(opened.body.job.lines[0].room, "Office");
+  assert.equal(opened.body.job.lines.some((line) => line.film === "Bulk discount"), true);
   const rep = await accountingApi({ method: "GET", url: "/api/data/accounting?view=demo", headers: { authorization: "Bearer ada" }, query: { view: "demo" } });
   assert.equal(rep.status, 403);
   const page = renderAccountingPage({
@@ -372,6 +482,69 @@ test("Jenny's demo view keeps the accounting tab and opens only her demo rows", 
   assert.match(page, /Demo view/);
   assert.match(page, /WT-03725/);
   assert.match(page, /Jenny \(demo\)/);
+
+  const savedKey = process.env.SWT_COMMISSION_API_KEY;
+  process.env.SWT_COMMISSION_API_KEY = "test-calculator-key";
+  setCalculatorFetchForTests(async (url, options) => {
+    assert.match(String(url), /\/api\/v1\/jobs\/WT-01088$/);
+    assert.equal(options.headers.Authorization, "Bearer test-calculator-key");
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          fetchedAt: "2026-12-21T00:00:00Z",
+          jobs: [{
+            quoteNumber: "WT-01088",
+            customer: "Real Sample",
+            listAmount: 400,
+            commissionableAmount: 380,
+            quoteAmount: 395.2,
+            rate: 0.07,
+            lines: [{
+              itemName: "Window Film",
+              description: "Office 36x48 (2) Prestige 70",
+              film: "Prestige 70",
+              catalogProduct: "Prestige 70",
+              sellPerSf: 14,
+              pricingGroup: 4,
+              sf: 24,
+              quoteLineAmount: 336,
+              listAmount: 336,
+              removal: false,
+              cBond: false,
+              french: false,
+              lump: false,
+            }],
+            listDetail: { bulkDiscountRate: 0.02, bulkDiscount: 8, bulkDiscountBase: 400, highestPricingGroup: 4, bulkDiscountThreshold: 0 },
+            excludedLines: [],
+            discountLines: [],
+          }],
+        };
+      },
+    };
+  });
+  await writeCommission({
+    version: 1,
+    reps: [{ rep: "Dana Hojnacki", rows: [row({ zoho: "WT-01088", job_no: "WT-01088", client: "Real Sample" })] }],
+  });
+  const listedReal = await accountingApi({ method: "GET", url: "/api/data/accounting", headers, query: {} });
+  const realJob = await accountingApi({
+    method: "GET",
+    url: `/api/data/accounting?job=${listedReal.body.jobs[0].id}`,
+    headers,
+    query: { job: listedReal.body.jobs[0].id },
+  });
+  assert.equal(realJob.status, 200);
+  assert.equal(realJob.body.job.lines[0].film, "Prestige 70");
+  assert.equal(realJob.body.job.lines[0].room, "Office");
+  assert.equal(realJob.body.job.lines[0].qty, 2);
+  assert.equal(realJob.body.job.lines.some((line) => line.film === "Bulk discount" && line.price === -8), true);
+  assert.equal(JSON.stringify(realJob.body).includes("test-calculator-key"), false);
+  setCalculatorFetchForTests(null);
+  if (savedKey === undefined) delete process.env.SWT_COMMISSION_API_KEY;
+  else process.env.SWT_COMMISSION_API_KEY = savedKey;
+
   setClerkDepsForTests(null);
   for (const [key, value] of Object.entries({
     DASHBOARD_CLERK_USERS: saved.users,
@@ -388,5 +561,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setClerkDepsForTests(null);
+  setCalculatorFetchForTests(null);
+  delete process.env.SWT_COMMISSION_API_KEY;
   resetMemoryStore();
 });

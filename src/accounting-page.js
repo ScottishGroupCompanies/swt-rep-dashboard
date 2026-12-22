@@ -33,19 +33,27 @@ const LINE_COLUMNS = [
   ["frame", "Frame/Glass"],
   ["pane", "Pane Type"],
   ["film", "Film"],
+  ["itemName", "Item"],
+  ["description", "Description"],
   ["width", "Width"],
   ["height", "Height"],
   ["qty", "Qty"],
   ["sqft", "Sq. Ft."],
+  ["sellPerSf", "$/SF"],
   ["price", "Price"],
+  ["listPrice", "List"],
+  ["pricingGroup", "Group"],
+  ["flags", "Flags"],
 ];
+
+const NUMBER_LINE_KEYS = new Set(["price", "sqft", "width", "height", "qty", "sellPerSf", "listPrice"]);
 
 function lineCell(line, index, key, fields) {
   const path = `lines.${index}.${key}`;
   const hidden = key === "film"
-    ? `<input type="hidden" data-path="lines.${index}.kind" value="${esc(line.kind || "film")}" /><input type="hidden" data-path="lines.${index}.description" value="${esc(line.description || "")}" /><input type="hidden" data-path="lines.${index}.listPrice" value="${esc(line.listPrice ?? "")}" />`
+    ? `<input type="hidden" data-path="lines.${index}.kind" value="${esc(line.kind || "film")}" />`
     : "";
-  if (key === "price" || key === "sqft" || key === "width" || key === "height" || key === "qty") return `<td>${moneyInput(path, line[key], fields)}</td>`;
+  if (NUMBER_LINE_KEYS.has(key)) return `<td>${moneyInput(path, line[key], fields)}</td>`;
   return `<td>${textInput(path, line[key], fields)}${hidden}</td>`;
 }
 
@@ -57,7 +65,7 @@ function breakdown(job) {
   const flags = (job.flags || []).map((flag) => `<span class="pill ${flag === "Needs review" ? "warn" : flag === "Card fee" ? "muted" : "danger"}">${esc(flag)}</span>`).join(" ");
   const body = lines.length
     ? lines.map((line, index) => `<tr>${LINE_COLUMNS.map(([key]) => lineCell(line, index, key, fields)).join("")}</tr>`).join("")
-    : `<tr><td colspan="10">No line items yet. Add a line to build the sheet.</td></tr>`;
+    : `<tr><td colspan="${LINE_COLUMNS.length}">No line items yet. Add a line to build the sheet.</td></tr>`;
   return `<article class="card sheet-card">
     <div class="sheet-toolbar">
       <button type="button" data-accounting-action="back">All jobs</button>
@@ -264,7 +272,7 @@ export function readAccountingForm(root) {
       const [, index, key] = path.split(".");
       const at = Number(index);
       lines[at] = lines[at] || { kind: "film" };
-      if (["price", "sqft", "width", "height", "qty", "listPrice"].includes(key)) lines[at][key] = input.value === "" ? "" : Number(input.value);
+      if (["price", "sqft", "width", "height", "qty", "listPrice", "sellPerSf"].includes(key)) lines[at][key] = input.value === "" ? "" : Number(input.value);
       else lines[at][key] = input.value;
     }
   }

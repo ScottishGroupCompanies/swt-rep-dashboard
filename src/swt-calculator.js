@@ -7,6 +7,12 @@ import { getEnv } from "../api/lib/env.js";
 
 const DEFAULT_BASE = "https://swt-commission-calculator.vercel.app";
 
+let fetchForTests = null;
+
+export function setCalculatorFetchForTests(fn) {
+  fetchForTests = fn;
+}
+
 export function calculatorConfig() {
   const key = getEnv("SWT_COMMISSION_API_KEY").trim();
   const base = (getEnv("SWT_COMMISSION_API_BASE").trim() || DEFAULT_BASE).replace(/\/$/, "");
@@ -18,7 +24,7 @@ export async function fetchCalculatorJob(quote, deps = {}) {
   if (!quoteText) return { status: "not_found", quote: "", job: null };
   const config = deps.config || calculatorConfig();
   if (!config.configured) return { status: "missing_key", quote: quoteText, job: null };
-  const fetchImpl = deps.fetch || fetch;
+  const fetchImpl = deps.fetch || fetchForTests || fetch;
   let response;
   try {
     response = await fetchImpl(`${config.base}/api/v1/jobs/${encodeURIComponent(quoteText)}`, {

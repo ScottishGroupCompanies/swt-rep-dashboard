@@ -9,7 +9,9 @@ import {
   recordApproval,
 } from "../src/approval.js";
 import { commissionView, prepareCommissionSnapshot } from "../src/approved-commissions.js";
-import { omitQueuedPending, renderApprovalSection } from "../src/commission-page.js";
+import { omitQueuedPending, renderApprovalSection, renderCommissionMath } from "../src/commission-page.js";
+import { mathFromCalculator, sheetMath } from "../src/commission-math.js";
+import { demoCalculatorJob } from "../src/demo-lines.js";
 
 test("the accounting notifier does not send email", async () => {
   assert.deepEqual(await notifyApprovalDecision({ rep: "Jenny", decision: "agree", quote: "J-1" }), { sent: false });
@@ -128,12 +130,66 @@ test("the approve card shows the quote, the math, and the saved response", () =>
     { reset: true },
   );
   assert.match(html, /id="approve"/);
+  assert.match(html, /Approve \(1 waiting\)/);
+  assert.match(html, /aria-expanded="true"/);
   assert.match(html, /Quote/);
   assert.match(html, /Z-9/);
   assert.match(html, /Sale amount/);
   assert.match(html, /\$100\.00/);
   assert.match(html, /Commission/);
   assert.match(html, /Over \/ under/);
+  const lined = renderApprovalSection({
+    open: true,
+    items: [{
+      id: "SWT:WT-03725",
+      company: "SWT",
+      quote: "WT-03725",
+      jobNo: "WT-03725",
+      zoho: "WT-03725",
+      client: "Demo Shop",
+      sale: 100,
+      commission: 5,
+      breakdown: [{ label: "Total commission", amount: 5 }],
+      lines: [{ room: "Office", film: "Prestige 70", itemName: "Window Film", description: "Office 36x48 (2)", sqft: 24, price: 336, listPrice: 336, flags: "" }],
+      math: {
+        company: "SWT",
+        source: "demo",
+        charged: 1792.46,
+        list: 1980.4,
+        bulkDiscount: -52.1,
+        overUnderPercent: -9.49,
+        tierRule: "Under list by less than 10%: rate × list − 0.5 × shortfall.",
+        managerApproved: false,
+        cardFee: 0,
+        rate: 0.15,
+        commission: 12,
+        lines: [{ room: "Office", film: "Prestige 70", sqft: 24, price: 336, listPrice: 336 }],
+      },
+    }],
+  });
+  assert.match(lined, /Show math/);
+  assert.match(lined, /Prestige 70/);
+  assert.match(lined, /Charged \(pre-fee\)/);
+  assert.match(lined, /List with bulk discount/);
+  assert.equal(lined.includes("data-path"), false);
+  const paged = renderApprovalSection({
+    open: true,
+    items: [1, 2, 3].map((n) => ({
+      id: `SWT:D-${n}`,
+      company: "SWT",
+      quote: `D-${n}`,
+      jobNo: `D-${n}`,
+      sale: 10,
+      commission: 1,
+      breakdown: [],
+    })),
+  }, { page: 1 });
+  assert.match(paged, /3–3 of 3/);
+  assert.match(paged, /D-3/);
+  assert.equal(paged.includes("D-1"), false);
+  const collapsed = renderApprovalSection({ open: true, items: [{ id: "SWT:D-1", company: "SWT", quote: "D-1", jobNo: "D-1", sale: 10, commission: 1, breakdown: [] }] }, { open: false });
+  assert.match(collapsed, /aria-expanded="false"/);
+  assert.equal(collapsed.includes("data-approval-decision"), false);
   assert.match(html, /-\$10\.00/);
   assert.match(html, /5%/);
   assert.match(html, /You disputed/);
@@ -148,8 +204,33 @@ test("the approve card shows the quote, the math, and the saved response", () =>
 
   const empty = renderApprovalSection({ open: false, items: [] });
   assert.match(empty, /Nothing waiting for your approval/);
+  assert.match(empty, /Approve \(0 waiting\)/);
   assert.equal(empty.includes("Reset demo"), false);
   assert.equal(renderApprovalSection(null), "");
+});
+
+test("commission math names the SWT tier and SSG sheet numbers", () => {
+  const demo = demoCalculatorJob({ company: "SWT", rep: "Jenny", zoho: "WT-03725", job_no: "WT-03725" });
+  const math = mathFromCalculator({
+    company: "SWT",
+    rep: "Jenny",
+    zoho: "WT-03725",
+    job_no: "WT-03725",
+    job_total: 179246,
+    total_comm: 0,
+    validated: true,
+  }, demo);
+  assert.equal(math.lines[0].film, "Prestige 70");
+  assert.equal(math.charged, 1792.46);
+  assert.match(math.tierRule, /rate/);
+  const html = renderCommissionMath(math);
+  assert.match(html, /Charged \(pre-fee\)/);
+  assert.match(html, /Prestige 70/);
+  const ssg = renderCommissionMath(sheetMath({ company: "SSG", job_total: 10000, total_comm: 1500, percent: "15%" }));
+  assert.match(ssg, /Sale/);
+  assert.match(ssg, /15%/);
+  assert.match(ssg, /\$15\.00/);
+  assert.equal(ssg.includes("Charged (pre-fee)"), false);
 });
 
 test("approval responses round-trip through R2", async () => {

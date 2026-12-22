@@ -7,12 +7,32 @@ import { attachApprovalResponses } from "./approval.js";
 import { isJennyName } from "./approved-commissions.js";
 import { computeCommission } from "./commission.js";
 import { denverToday } from "./payouts.js";
+import { demoCalculatorJob } from "./demo-lines.js";
 
 export const PERIOD_ANCHOR = "2026-09-21";
 const PERIOD_DAYS = 14;
 
 const HEADER_KEYS = ["customer", "estimateDate", "installDate", "designer", "location", "manufacturer", "warranty", "zoho"];
-const LINE_KEYS = ["room", "exposure", "frame", "pane", "film", "width", "height", "qty", "sqft", "price", "listPrice", "kind", "description"];
+const LINE_KEYS = [
+  "room",
+  "exposure",
+  "frame",
+  "pane",
+  "film",
+  "itemName",
+  "description",
+  "width",
+  "height",
+  "qty",
+  "sqft",
+  "sellPerSf",
+  "price",
+  "listPrice",
+  "pricingGroup",
+  "flags",
+  "kind",
+];
+const NUMBER_LINE_KEYS = new Set(["sqft", "price", "listPrice", "qty", "width", "height", "sellPerSf"]);
 const MONEY_KEYS = [
   "filmTotal",
   "attachment",
@@ -206,27 +226,92 @@ function cleanLine(raw, index) {
       line.kind = KINDS.has(kind) ? kind : "film";
       continue;
     }
-    if (key === "sqft" || key === "price" || key === "listPrice" || key === "qty" || key === "width" || key === "height") {
+    if (NUMBER_LINE_KEYS.has(key)) {
       if (raw?.[key] == null || raw[key] === "") line[key] = "";
       else line[key] = round2(raw[key]);
       continue;
     }
-    line[key] = clip(raw?.[key], key === "description" ? 500 : 120);
+    line[key] = clip(raw?.[key], key === "description" || key === "flags" ? 500 : 120);
   }
-  if (!line.film && line.description) line.film = clip(line.description, 120);
   line.id = index;
   return line;
+}
+
+/**
+ * Room, width, height, and qty when the line text carries them.
+ * "Office 36x48 (2)" -> Office, 36, 48, 2. Anything else stays blank.
+ */
+export function parseOpening(text) {
+  const source = String(text || "").replace(/\u00a0/g, " ").trim();
+  const blank = { room: "", width: "", height: "", qty: "" };
+  if (!source) return blank;
+  const match = source.match(/^(.*?)(?:^|\s)(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)(?:\s*(?:\((\d+(?:\.\d+)?)\)|(?:qty\.?|quantity)\s*(\d+(?:\.\d+)?)))?(?:\s|$)/i);
+  if (!match) return blank;
+  const room = match[1].replace(/[\s,;:/-]+$/g, "").trim();
+  const qty = match[4] || match[5] || "";
+  return {
+    room: room && !/^\d/.test(room) ? clip(room, 120) : "",
+    width: round2(match[2]),
+    height: round2(match[3]),
+    qty: qty === "" ? "" : round2(qty),
+  };
+}
+
+function openingFrom(film) {
+  const fromDescription = parseOpening(film?.description);
+  if (fromDescription.width !== "") return fromDescription;
+  return parseOpening(film?.itemName);
+}
+
+function lineFlags(film) {
+  const flags = [];
+  if (film?.removal) flags.push("Removal");
+  if (film?.french) flags.push("French panes");
+  if (film?.cBond) flags.push("C-Bond");
+  if (film?.lump) flags.push("Lump sum");
+  return flags.join(", ");
+}
+
+function bulkDiscountLine(detail) {
+  if (!detail || detail.bulkDiscount == null || detail.bulkDiscount === "") return null;
+  const amount = round2(detail.bulkDiscount);
+  if (!(amount > 0)) return null;
+  const rate = detail.bulkDiscountRate == null || detail.bulkDiscountRate === "" ? "" : `${round2(Number(detail.bulkDiscountRate) * 100)}%`;
+  const bits = [
+    rate ? `${rate} bulk discount` : "Bulk discount",
+    detail.bulkDiscountBase == null || detail.bulkDiscountBase === "" ? "" : `base ${round2(detail.bulkDiscountBase)}`,
+    detail.highestPricingGroup == null || detail.highestPricingGroup === "" ? "" : `group ${detail.highestPricingGroup}`,
+    detail.bulkDiscountThreshold == null || detail.bulkDiscountThreshold === "" ? "" : `tier ${detail.bulkDiscountThreshold}`,
+  ].filter(Boolean);
+  return {
+    film: "Bulk discount",
+    itemName: "Other",
+    description: bits.join(" · "),
+    price: round2(-amount),
+    listPrice: round2(-amount),
+    kind: "other",
+    flags: "",
+  };
 }
 
 function linesFromCalculator(job) {
   const lines = [];
   for (const film of job?.lines || []) {
+    const opening = openingFrom(film);
     lines.push(cleanLine({
-      film: film.film || film.catalogProduct || film.itemName || "",
+      room: opening.room,
+      width: opening.width,
+      height: opening.height,
+      qty: opening.qty,
+      film: film.film || film.catalogProduct || "",
+      itemName: film.itemName || "",
       description: film.description || "",
       sqft: film.sf ?? "",
+      sellPerSf: film.sellPerSf ?? "",
       price: film.quoteLineAmount ?? "",
       listPrice: film.listAmount ?? "",
+      pricingGroup: film.pricingGroup ?? "",
+      flags: lineFlags(film),
       kind: film.cBond ? "cbond" : film.removal ? "removal" : "film",
     }, lines.length));
   }
@@ -241,11 +326,14 @@ function linesFromCalculator(job) {
   for (const discount of job?.discountLines || []) {
     lines.push(cleanLine({
       film: discount.name || "Discount",
+      itemName: discount.name || "Discount",
       description: discount.description || "",
       price: discount.amount ?? "",
       kind: "discount",
     }, lines.length));
   }
+  const bulk = bulkDiscountLine(job?.listDetail);
+  if (bulk) lines.push(cleanLine(bulk, lines.length));
   return lines;
 }
 
@@ -393,6 +481,7 @@ function swtRuleText(rep, rate) {
 function calculatorMessage(company, status) {
   if (company !== "SWT") return "SSG has no commission calculator. These are the commission sheet numbers.";
   if (status === "ok") return "Line items and list prices are from the SWT commission calculator.";
+  if (status === "demo") return "Demo line items. These quotes are not Zoho estimates, so the sheet uses the demo film lines.";
   if (status === "missing_key") return "SWT line items need SWT_COMMISSION_API_KEY on the Pages project. Sheet sale and commission are shown until then.";
   if (status === "not_found") return "This quote is not in the SWT commission calculator snapshot. Sheet sale and commission are shown.";
   if (status === "unauthorized") return "The SWT commission calculator refused the API key. Sheet sale and commission are shown.";
@@ -426,7 +515,13 @@ export function priceBreakdown(draft) {
   }
   if (lines.length && !touched.has("amounts.list")) {
     const listed = lines.filter((line) => ["film", "removal", "cbond"].includes(line.kind) && line.listPrice !== "" && line.listPrice != null);
-    if (listed.length) amounts.list = round2(listed.reduce((total, line) => total + num(line.listPrice), 0));
+    if (listed.length) {
+      const gross = listed.reduce((total, line) => total + num(line.listPrice), 0);
+      const bulk = lines
+        .filter((line) => line.kind === "other" && /bulk discount/i.test(line.film || ""))
+        .reduce((total, line) => total + num(line.listPrice), 0);
+      amounts.list = round2(gross + bulk);
+    }
   }
   const rate = amounts.rate == null || amounts.rate === "" ? null : Number(amounts.rate);
   amounts.rate = rate != null && Number.isFinite(rate) ? rate : null;

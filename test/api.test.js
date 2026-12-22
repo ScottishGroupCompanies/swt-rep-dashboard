@@ -593,4 +593,34 @@ test("demo agree and dispute persist, and a real rep queue stays empty", async (
   assert.equal(adminView.body.commission.approval, null);
   assert.equal(JSON.stringify(adminView.body.commission).includes("Demo Open"), false);
 });
+
+test("demo approve cards carry fake film lines and a real rep queue stays closed", async () => {
+  const jenny = await commission(
+    post(
+      commissionRep("Jenny", [
+        commissionSheet("swt", "SWT 2026", [
+          ["Demo Film", "WT-03725", "WT-03725", "", "", "", "CO", "4/4/2026", 40, 9, 9, "FALSE", "", 0, "FALSE", "", -4, "", "", "FALSE", "", "FALSE"],
+        ]),
+      ]),
+      { authorization: "Bearer commission-test-token" },
+    ),
+  );
+  assert.equal(jenny.status, 200);
+  const demo = await dashboard({
+    method: "GET",
+    headers: as("lead"),
+    url: "/api/data/dashboard?company=SWT&view=demo",
+  });
+  assert.equal(demo.status, 200);
+  const item = demo.body.commission.approval.items.find((entry) => entry.quote === "WT-03725");
+  assert.equal(item.math.lines[0].film, "Prestige 70");
+  assert.equal(item.math.lines[0].room, "Office");
+  assert.equal(item.math.bulkDiscount, -52.1);
+  assert.equal(item.math.tierRule.includes("rate"), true);
+  assert.equal(demo.body.commission.totals.approved, 0);
+  assert.equal(JSON.stringify(demo.body).includes("SWT_COMMISSION"), false);
+  const ada = await dashboard({ method: "GET", headers: as("ada"), url: "/api/data/dashboard?company=SWT" });
+  assert.equal(ada.body.commission.approval.open, false);
+  assert.deepEqual(ada.body.commission.approval.items, []);
+});
 });
