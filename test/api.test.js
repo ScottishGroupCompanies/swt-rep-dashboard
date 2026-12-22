@@ -303,8 +303,14 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
     [["J-10", 100]],
   );
   assert.equal(jennyDash.body.commission.approval.open, true);
-  assert.equal(jennyDash.body.commission.approval.items[0].jobNo, "J-11");
-  assert.equal(jennyDash.body.commission.approval.items[0].sale, 40);
+  assert.deepEqual(jennyDash.body.commission.approval.items, []);
+  const jennyBooks = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: as("admin"), query: { stage: "validate" } });
+  const waitingJob = jennyBooks.body.jobs.find((job) => job.jobNo === "J-11");
+  const jennySend = await accountingApi({ method: "POST", url: "/api/data/accounting", headers: as("admin"), body: { job: waitingJob.id, action: "sent-to-rep" } });
+  assert.equal(jennySend.status, 200);
+  const jennySent = await dashboard({ method: "GET", headers: as("jenny"), url: "/api/data/dashboard?company=SWT" });
+  assert.equal(jennySent.body.commission.approval.items[0].jobNo, "J-11");
+  assert.equal(jennySent.body.commission.approval.items[0].sale, 40);
   assert.equal(adaDash.body.commission.approval.open, false);
   assert.deepEqual(adaDash.body.commission.approval.items, []);
   assert.equal(adaDash.body.commission.totals.approved, 40);
@@ -527,14 +533,24 @@ test("demo agree and dispute persist, and a real rep queue stays empty", async (
   });
   assert.equal(demo.body.personalDemo, true);
   assert.equal(demo.body.commission.approval.open, true);
+  assert.deepEqual(demo.body.commission.approval.items, []);
+  const demoBooks = await accountingApi({ method: "GET", url: "/api/data/accounting?view=demo", headers: as("lead"), query: { view: "demo", stage: "validate" } });
+  const demoSend = await accountingApi({
+    method: "POST",
+    url: "/api/data/accounting?view=demo",
+    headers: as("lead"),
+    body: { action: "sent-to-rep", jobs: demoBooks.body.jobs.filter((job) => job.jobNo === "D-2" || job.jobNo === "D-3").map((job) => job.id), view: "demo" },
+  });
+  assert.equal(demoSend.status, 200);
+  const demoSent = await dashboard({ method: "GET", headers: as("lead"), url: "/api/data/dashboard?company=SWT&view=demo" });
   assert.deepEqual(
-    demo.body.commission.approval.items.map((item) => [item.quote, item.jobNo, item.sale, item.commission]),
+    demoSent.body.commission.approval.items.map((item) => [item.quote, item.jobNo, item.sale, item.commission]),
     [
       ["Z-3", "D-3", 25, 5],
       ["Z-2", "D-2", 40, 9],
     ],
   );
-  assert.equal(demo.body.commission.approval.items[1].breakdown.find((line) => line.label === "Over / under").amount, -4);
+  assert.equal(demoSent.body.commission.approval.items[1].breakdown.find((line) => line.label === "Over / under").amount, -4);
   assert.equal(demo.body.commission.totals.approved, 30);
   assert.equal(demo.body.kpis.sales, 100);
   assert.equal(JSON.stringify(demo.body.commission.schedule).includes("D-2"), false);
@@ -565,7 +581,7 @@ test("demo agree and dispute persist, and a real rep queue stays empty", async (
   assert.equal(again.body.commission.approval.items.some((item) => item.jobNo === "D-3"), false);
   assert.equal(again.body.commission.approval.answered.some((item) => item.jobNo === "D-3"), true);
   assert.equal(again.body.commission.totals.approved, 30);
-  const books = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: as("lead"), query: {} });
+  const books = await accountingApi({ method: "GET", url: "/api/data/accounting?view=demo", headers: as("lead"), query: { view: "demo" } });
   const agreedJob = books.body.jobs.find((job) => job.jobNo === "D-2" || job.zoho === "Z-2");
   assert.equal(agreedJob.workflow.rep.decision, "agree");
   const disputedJob = books.body.jobs.find((job) => job.jobNo === "D-3" || job.zoho === "Z-3");
@@ -591,10 +607,20 @@ test("demo agree and dispute persist, and a real rep queue stays empty", async (
     headers: as("lead"),
     url: "/api/data/dashboard?company=SWT&view=demo",
   });
-  assert.equal(cleared.body.commission.approval.items.some((item) => item.jobNo === "D-2"), true);
-  assert.equal(cleared.body.commission.approval.items.some((item) => item.jobNo === "D-3"), true);
-  assert.equal(cleared.body.commission.approval.items.every((item) => !item.response), true);
+  assert.deepEqual(cleared.body.commission.approval.items, []);
   assert.equal((await readApprovals()).responses.length, 0);
+  assert.equal(((await readApprovals()).sends || []).length, 0);
+  const resent = await accountingApi({
+    method: "POST",
+    url: "/api/data/accounting?view=demo",
+    headers: as("lead"),
+    body: { action: "sent-to-rep", jobs: demoBooks.body.jobs.filter((job) => job.jobNo === "D-2" || job.jobNo === "D-3").map((job) => job.id), view: "demo" },
+  });
+  assert.equal(resent.status, 200);
+  const reopened = await dashboard({ method: "GET", headers: as("lead"), url: "/api/data/dashboard?company=SWT&view=demo" });
+  assert.equal(reopened.body.commission.approval.items.some((item) => item.jobNo === "D-2"), true);
+  assert.equal(reopened.body.commission.approval.items.some((item) => item.jobNo === "D-3"), true);
+  assert.equal(reopened.body.commission.approval.items.every((item) => !item.response), true);
 
   const adminView = await dashboard({ method: "GET", headers: as("lead"), url: "/api/data/dashboard?company=SWT" });
   assert.equal(adminView.body.commission.approval, null);
@@ -613,6 +639,16 @@ test("demo approve cards carry fake film lines and a real rep queue stays closed
     ),
   );
   assert.equal(jenny.status, 200);
+  const beforeSend = await dashboard({
+    method: "GET",
+    headers: as("lead"),
+    url: "/api/data/dashboard?company=SWT&view=demo",
+  });
+  assert.equal(beforeSend.body.commission.approval.items.some((entry) => entry.quote === "WT-03725"), false);
+  const filmBooks = await accountingApi({ method: "GET", url: "/api/data/accounting?view=demo", headers: as("lead"), query: { view: "demo", stage: "validate" } });
+  const filmJob = filmBooks.body.jobs.find((job) => job.jobNo === "WT-03725" || job.zoho === "WT-03725");
+  const filmSend = await accountingApi({ method: "POST", url: "/api/data/accounting?view=demo", headers: as("lead"), body: { job: filmJob.id, action: "sent-to-rep", view: "demo" } });
+  assert.equal(filmSend.status, 200);
   const demo = await dashboard({
     method: "GET",
     headers: as("lead"),

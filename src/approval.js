@@ -53,6 +53,7 @@ export function recordApproval(store, record) {
     version: 1,
     updated_at: record.at || new Date().toISOString(),
     responses: kept.slice(-MAX_RESPONSES),
+    sends: Array.isArray(store?.sends) ? store.sends : [],
   };
 }
 
@@ -60,19 +61,69 @@ export function clearDemoResponses(store, at) {
   const responses = (Array.isArray(store?.responses) ? store.responses : []).filter(
     (row) => row?.demo !== true && !isJennyName(row?.rep),
   );
+  const sends = (Array.isArray(store?.sends) ? store.sends : []).filter(
+    (row) => row?.demo !== true && !isJennyName(row?.rep),
+  );
   return {
     version: 1,
     updated_at: clip(at, 40) || new Date().toISOString(),
     responses,
+    sends,
   };
 }
 
-function sameItem(item, row) {
-  if (!row || (row.decision !== "agree" && row.decision !== "dispute")) return false;
+function sameQuote(item, row) {
+  if (!row) return false;
   if (row.company && item.company && row.company !== item.company) return false;
   const quote = clip(row.quote, MAX_QUOTE);
   if (!quote) return false;
   return quote === item.jobNo || quote === item.zoho || quote === item.quote || quote === item.id;
+}
+
+function sameItem(item, row) {
+  if (!row || (row.decision !== "agree" && row.decision !== "dispute")) return false;
+  return sameQuote(item, row);
+}
+
+export function sendKey(record) {
+  return responseKey(record);
+}
+
+export function recordSend(store, record) {
+  const key = sendKey(record);
+  const kept = (Array.isArray(store?.sends) ? store.sends : []).filter((row) => sendKey(row) !== key);
+  kept.push(record);
+  return {
+    version: 1,
+    updated_at: record.sentAt || new Date().toISOString(),
+    responses: Array.isArray(store?.responses) ? store.responses : [],
+    sends: kept.slice(-MAX_RESPONSES),
+  };
+}
+
+export function latestSend(item, store) {
+  const sends = Array.isArray(store?.sends) ? store.sends : [];
+  return [...sends].reverse().find((row) => sameQuote(item, row)) || null;
+}
+
+export function sendIsCurrent(item, store, edit = null) {
+  const send = latestSend(item, store);
+  if (send?.sentAt) return send;
+  if (edit?.sentToRepAt) return { sentAt: edit.sentToRepAt, sentBy: edit.updated_by || "", quote: item.quote || item.jobNo || "" };
+  return null;
+}
+
+/** A rep sees an item only after accounting sent it, and only until a response newer than that send. */
+export function approvalWaitingOnRep(item, store, edit = null) {
+  const send = sendIsCurrent(item, store, edit);
+  if (!send) return false;
+  const responseAt = item?.response?.at || "";
+  if ((item?.response?.decision === "agree" || item?.response?.decision === "dispute") && responseAt >= send.sentAt) return false;
+  return true;
+}
+
+export function approvalSentToRep(item, store, edit = null) {
+  return Boolean(sendIsCurrent(item, store, edit));
 }
 
 /** Answered cards leave the Approve queue. The stored decision stays for accounting. */

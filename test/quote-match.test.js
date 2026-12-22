@@ -4,7 +4,8 @@ import { mathFromCalculator } from "../src/commission-math.js";
 import { demoCalculatorJob } from "../src/demo-lines.js";
 import { confidentMatch, sheetQuote } from "../src/quote-match.js";
 import { renderCommissionMath } from "../src/commission-page.js";
-import { baselineBreakdown } from "../src/accounting.js";
+import { baselineBreakdown, quoteCheck } from "../src/accounting.js";
+import { renderAccountingPage } from "../src/accounting-page.js";
 
 test("a demo row with commission gets calculator math that matches Total Comm", () => {
   const row = {
@@ -172,7 +173,42 @@ test("a sent quote is labeled and pays no commission", () => {
   assert.match(job.listNote, /List not verified/);
   assert.match(job.lines[0].description, /lump sum/);
   assert.ok(job.flags.includes("Needs review"));
-  assert.ok(job.mismatches.some((note) => note.includes("Sheet commission")));
+  assert.equal(job.quoteCheck.state, "match");
+});
+
+test("quote check explains a match and a mismatch without a list dollar tag", () => {
+  const match = quoteCheck(
+    { job_total: 35000 },
+    { quoteNumber: "WT-01020", status: "invoiced", quoteAmount: 350, commissionableAmount: 336.54 },
+  );
+  assert.equal(match.state, "match");
+  assert.equal(match.label, "Matches Zoho quote");
+  const miss = quoteCheck(
+    { job_total: 2000000 },
+    { quoteNumber: "WT-01022", status: "accepted", quoteAmount: 9706.66, commissionableAmount: 9333.33 },
+  );
+  assert.equal(miss.state, "mismatch");
+  assert.match(miss.sentence, /higher than the Zoho quote/);
+  const html = renderAccountingPage({
+    tab: "jobs",
+    company: "all",
+    rep: "all",
+    status: "all",
+    q: "",
+    stage: "validate",
+    list: {
+      count: 1,
+      jobs: [{ id: "SWT:x", rep: "Dana", company: "SWT", customer: "Sample", zoho: "WT-01022", statusLabel: "Pending", commission: 1, needsCheck: true, quoteCheck: miss, workflow: { validator: "Validated" } }],
+      stages: [{ id: "validate", label: "Validate & send to rep" }],
+      stageCounts: { validate: 1 },
+    },
+  });
+  assert.match(html, /Needs check/);
+  assert.equal(html.includes("Sheet total $"), false);
+  assert.match(html, /Validate &amp; send to rep|Validate & send to rep/);
+  const opened = renderAccountingPage({ tab: "jobs", job: { ...baselineBreakdown({ company: "SWT", rep: "Dana", client: "Sample", job_no: "WT-01022", zoho: "WT-01022", job_total: 2000000, total_comm: 0 }, { status: "ok", job: { quoteNumber: "WT-01022", status: "accepted", quoteAmount: 9706.66, commissionableAmount: 9333.33, lines: [], excludedLines: [], discountLines: [] } }), workflow: {} } });
+  assert.match(opened, /Quote check/);
+  assert.match(opened, /higher than the Zoho quote/);
 });
 
 test("missing film and square footage stay visible on the breakdown", () => {

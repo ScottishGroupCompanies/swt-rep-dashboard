@@ -17,7 +17,8 @@ import { isJennyName } from "../../src/approved-commissions.js";
 import { resolveCalculatorJob } from "../../src/quote-resolve.js";
 import { queryOf, readJson, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
-import { readAccountingEdits, readApprovals, readCommission, readQuoteMatches, storageMode, writeAccountingEdits, writeQuoteMatches } from "../lib/store.js";
+import { readAccountingEdits, readApprovals, readCommission, readQuoteMatches, storageMode, writeAccountingEdits, writeApprovals, writeQuoteMatches } from "../lib/store.js";
+import { recordSend, sendIsCurrent } from "../../src/approval.js";
 import { rememberMatch } from "../../src/quote-resolve.js";
 
 async function loadStore() {
@@ -59,13 +60,27 @@ function scopeCommission(store, demo) {
 function presentJob(row, calculator, edits, approvals) {
   const baseline = baselineBreakdown(row, calculator);
   const job = overlayEdit(baseline, edits.jobs?.[baseline.id]);
+  const item = { company: row.company, jobNo: row.job_no || "", zoho: row.zoho || "", quote: row.zoho || row.job_no || "", id: `${row.company}:${row.job_no || row.zoho || ""}` };
+  const send = sendIsCurrent(item, approvals, edits.jobs?.[job.id]);
   return {
     ...job,
     workflow: workflowFor(row, {
       response: repDecision(row, approvals),
       flags: job.flags,
       edit: edits.jobs?.[job.id],
+      send,
     }),
+  };
+}
+
+function sendRecord(row, viewer, demo) {
+  return {
+    rep: row.rep || "",
+    company: row.company,
+    quote: row.zoho || row.job_no || "",
+    sentBy: viewer.name || "",
+    sentAt: new Date().toISOString(),
+    demo: demo === true || String(row.rep || "").trim().toLowerCase() === "jenny",
   };
 }
 
@@ -96,14 +111,47 @@ export async function handle(req) {
 
 async function save(req, viewer, loaded) {
   const body = await readJson(req);
+  if (body?.action === "sent-to-rep" && Array.isArray(body.jobs)) {
+    let approvals = loaded.approvals || { version: 1, responses: [], sends: [] };
+    const edits = { ...loaded.edits, jobs: { ...(loaded.edits.jobs || {}) } };
+    const sent = [];
+    for (const rawId of body.jobs) {
+      const id = String(rawId || "").trim();
+      const row = findRow(loaded.commission, id);
+      if (!row || row.admin_approved !== false) continue;
+      const record = sendRecord(row, viewer, loaded.demo);
+      approvals = recordSend(approvals, record);
+      const prior = edits.jobs[id] || {};
+      edits.jobs[id] = { ...prior, sentToRepAt: record.sentAt, sentBy: record.sentBy, updated_by: viewer.name };
+      sent.push(id);
+    }
+    edits.updated_at = new Date().toISOString();
+    edits.version = 1;
+    try {
+      await writeApprovals(approvals);
+      await writeAccountingEdits(edits);
+    } catch (error) {
+      if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+      return { status: 502, body: { error: "The send could not be saved." } };
+    }
+    return { status: 200, body: { ok: true, sent, demoView: Boolean(loaded.demo) } };
+  }
   const id = String(body?.job || "").trim();
   const row = findRow(loaded.commission, id);
   if (!row) return { status: 404, body: { error: "Unknown commission job." } };
   const calculator = await calculatorFor(row);
   const edits = { ...loaded.edits, jobs: { ...(loaded.edits.jobs || {}) } };
   if (body.action === "sent-to-rep") {
+    if (row.admin_approved !== false) return { status: 400, body: { error: "Admin-approved jobs are already counted." } };
+    const record = sendRecord(row, viewer, loaded.demo);
     const prior = edits.jobs[id] || {};
-    edits.jobs[id] = { ...prior, sentToRepAt: prior.sentToRepAt || new Date().toISOString(), updated_by: viewer.name };
+    edits.jobs[id] = { ...prior, sentToRepAt: record.sentAt, sentBy: record.sentBy, updated_by: viewer.name };
+    try {
+      await writeApprovals(recordSend(loaded.approvals, record));
+    } catch (error) {
+      if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+      return { status: 502, body: { error: "The send could not be saved." } };
+    }
   } else if (body.revert === true) {
     delete edits.jobs[id];
   } else {
@@ -130,7 +178,8 @@ async function save(req, viewer, loaded) {
     if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
     return { status: 502, body: { error: "Accounting edits could not be saved." } };
   }
-  return { status: 200, body: { ok: true, demoView: Boolean(loaded.demo), job: presentJob(row, calculator, edits, loaded.approvals) } };
+  const approvals = body.action === "sent-to-rep" ? await readApprovals() : loaded.approvals;
+  return { status: 200, body: { ok: true, demoView: Boolean(loaded.demo), job: presentJob(row, calculator, edits, approvals) } };
 }
 
 async function read(req, loaded) {
@@ -158,11 +207,12 @@ async function read(req, loaded) {
     rep: query.rep || "all",
     status: query.status || "all",
     q: query.q || "",
+    stage: query.stage || "",
   };
   if (filters.company !== "all" && filters.company !== "SWT" && filters.company !== "SSG") {
     return { status: 400, body: { error: "Company must be SWT or SSG." } };
   }
-  const listed = listJobs(loaded.commission, filters, loaded.approvals);
+  const listed = listJobs(loaded.commission, filters, loaded.approvals, loaded.edits);
   for (const job of listed.jobs || []) {
     if (job.company !== "SWT") continue;
     const row = findRow(loaded.commission, job.id);
@@ -172,8 +222,15 @@ async function read(req, loaded) {
     job.zoho = breakdown.header?.zoho || job.zoho;
     job.jobNo = breakdown.jobNo || job.jobNo;
     job.quoteStatusLabel = breakdown.quoteStatusLabel || "";
-    job.mismatches = breakdown.mismatches || [];
-    job.flags = [...new Set([...(job.flags || []), ...(breakdown.flags || []), ...(breakdown.mismatches || [])])];
+    job.quoteCheck = breakdown.quoteCheck || null;
+    job.needsCheck = breakdown.quoteCheck?.state === "mismatch";
+    job.flags = [...new Set([...(job.flags || []), ...(breakdown.flags || [])])];
+    job.math = {
+      list: breakdown.amounts?.list ?? null,
+      charged: breakdown.amounts?.charged ?? null,
+      commission: breakdown.amounts?.commission ?? null,
+      listNote: breakdown.listNote || "",
+    };
   }
   return {
     status: 200,

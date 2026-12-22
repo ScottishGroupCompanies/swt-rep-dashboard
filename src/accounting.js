@@ -3,7 +3,7 @@
  * Edits stay in this module's override object. Nothing here writes to Zoho.
  */
 import { createHash } from "node:crypto";
-import { attachApprovalResponses } from "./approval.js";
+import { attachApprovalResponses, sendIsCurrent } from "./approval.js";
 import { isJennyName } from "./approved-commissions.js";
 import { computeCommission } from "./commission.js";
 import { denverToday } from "./payouts.js";
@@ -463,6 +463,7 @@ export function baselineBreakdown(row, calculator) {
     quoteStatus: job?.status || "",
     quoteStatusLabel: quoteStatusLabel(job?.status),
     listNote: listNoteFor(job, draft.lines || lines),
+    quoteCheck: quoteCheck(row, job, { demo }),
     mismatches: quoteMismatches(row, job, draft.amounts),
     dateSold: row.date_sold || "",
     validated: Boolean(row.validated),
@@ -515,20 +516,65 @@ function listNoteFor(job, lines) {
   return unique.length ? `List not verified: ${unique.join("; ")}.` : "List not verified: the calculator could not compute a list price.";
 }
 
+function moneyText(value) {
+  return `$${Number(value).toFixed(2)}`;
+}
+
+export function quoteCheck(row, job, { demo = false } = {}) {
+  const sheetTotal = dollars(row?.job_total);
+  const quoteLabel = demo ? "Demo quote" : "Zoho quote";
+  if (!job || (job.quoteAmount == null && job.commissionableAmount == null)) {
+    return {
+      state: "missing",
+      label: "No quote found",
+      sheetTotal,
+      quoteTotal: null,
+      quoteNumber: "",
+      status: "",
+      difference: null,
+      sentence: demo
+        ? "No demo quote is available for this row, so the sheet total was not checked."
+        : "No matching quote found. The sheet total cannot be checked against a quote.",
+    };
+  }
+  const quoteTotal = job.quoteAmount != null ? round2(job.quoteAmount) : round2(job.commissionableAmount);
+  const charged = job.commissionableAmount != null ? round2(job.commissionableAmount) : null;
+  const matchesQuote = Math.abs(sheetTotal - quoteTotal) <= 0.01;
+  const matchesCharged = charged != null && Math.abs(sheetTotal - charged) <= 0.01;
+  const difference = round2(sheetTotal - quoteTotal);
+  const quoteNumber = String(job.quoteNumber || job.estimateNumber || "").toUpperCase();
+  const status = String(job.status || "");
+  if (matchesQuote || matchesCharged) {
+    return {
+      state: "match",
+      label: demo ? "Matches demo quote" : "Matches Zoho quote",
+      sheetTotal,
+      quoteTotal,
+      quoteNumber,
+      status,
+      difference: matchesQuote ? 0 : difference,
+      sentence: matchesQuote
+        ? `The commission sheet's job total matches the ${quoteLabel}.`
+        : `The commission sheet's job total matches the ${quoteLabel} before the 4% fee.`,
+    };
+  }
+  const gap = Math.abs(difference);
+  const direction = difference > 0 ? "higher" : "lower";
+  return {
+    state: "mismatch",
+    label: "Needs check",
+    sheetTotal,
+    quoteTotal,
+    quoteNumber,
+    status,
+    difference,
+    sentence: `The commission sheet's job total is ${moneyText(gap)} ${direction} than the ${quoteLabel}. Check the sheet entry or the quote before sending to rep.`,
+  };
+}
+
 function quoteMismatches(row, job, amounts) {
-  if (!job) return [];
-  const notes = [];
-  const sheetSale = dollars(row.job_total);
-  const quoteSale = job.quoteAmount != null ? round2(job.quoteAmount) : amounts?.charged;
-  if (quoteSale != null && Math.abs(sheetSale - quoteSale) > 0.01 && (job.commissionableAmount == null || Math.abs(sheetSale - round2(job.commissionableAmount)) > 0.01)) {
-    notes.push(`Sheet total $${sheetSale.toFixed(2)} vs quote $${Number(quoteSale).toFixed(2)}`);
-  }
-  const sheetComm = dollars(row.total_comm);
-  const quoteComm = amounts?.commission;
-  if (quoteComm != null && Math.abs(sheetComm - Number(quoteComm)) > 0.01) {
-    notes.push(`Sheet commission $${sheetComm.toFixed(2)} vs quote $${Number(quoteComm).toFixed(2)}`);
-  }
-  return notes;
+  const check = quoteCheck(row, job, { demo: isJennyName(row?.rep) });
+  return check.state === "mismatch" ? [check.sentence] : [];
 }
 
 function calculatorMessage(company, status) {
@@ -746,25 +792,63 @@ export function repDecision(row, approvals) {
   return matched?.response || null;
 }
 
-export function workflowFor(row, { response = null, flags = [], edit = null } = {}) {
+export const ACCOUNTING_STAGES = [
+  { id: "validate", label: "Validate & send to rep" },
+  { id: "waiting", label: "Waiting on rep" },
+  { id: "disputed", label: "Disputed" },
+  { id: "agreed", label: "Rep agreed, awaiting Admin Approved in Zoho sheet" },
+  { id: "approved", label: "Admin approved" },
+];
+
+function approvalItemFor(row) {
+  return {
+    company: row.company,
+    jobNo: row.job_no || "",
+    zoho: row.zoho || "",
+    quote: row.zoho || row.job_no || "",
+    id: `${row.company}:${row.job_no || row.zoho || ""}`,
+    rep: row.rep || "",
+  };
+}
+
+export function accountingStage(row, { send = null, response = null } = {}) {
+  if (row?.admin_approved !== false) return "approved";
+  if (!send?.sentAt) return "validate";
+  const responseAt = response?.at || "";
+  if (response?.decision === "dispute" && responseAt >= send.sentAt) return "disputed";
+  if (response?.decision === "agree" && responseAt >= send.sentAt) return "agreed";
+  return "waiting";
+}
+
+export function workflowFor(row, { response = null, flags = [], edit = null, send = null } = {}) {
   const undersold = (flags || []).some((flag) => /undersold|10%/i.test(String(flag)));
+  const sentAt = send?.sentAt || edit?.sentToRepAt || "";
+  const currentResponse = response && sentAt && (response.at || "") >= sentAt ? response : null;
   return {
     validator: row?.validated ? "Validated" : "Not validated",
     mikeEmail: undersold ? "not_sent" : "not_needed",
-    sentToRepAt: edit?.sentToRepAt || "",
-    rep: response ? { decision: response.decision, at: response.at || "", note: response.note || "" } : null,
+    sentToRepAt: sentAt,
+    sentBy: send?.sentBy || "",
+    stage: accountingStage(row, { send: sentAt ? { sentAt } : null, response: currentResponse }),
+    rep: currentResponse ? { decision: currentResponse.decision, at: currentResponse.at || "", note: currentResponse.note || "" } : null,
     adminApproved: row?.admin_approved !== false,
     zeroCommission: (Number(row?.total_comm) || 0) === 0,
   };
 }
 
-export function listJobs(store, filters = {}, approvals = null) {
+export function listJobs(store, filters = {}, approvals = null, edits = null) {
   const rows = commissionRows(store).filter((row) => rowMatches(row, filters));
   rows.sort((a, b) => String(b.date_sold || "").localeCompare(String(a.date_sold || "")) || String(a.client || "").localeCompare(String(b.client || "")));
   const reps = [...new Set(commissionRows(store).map((row) => row.rep))].sort((a, b) => a.localeCompare(b));
-  return {
-    jobs: rows.map((row) => ({
-      id: accountingJobId(row),
+  const jobs = rows.map((row) => {
+    const id = accountingJobId(row);
+    const item = approvalItemFor(row);
+    const edit = edits?.jobs?.[id] || null;
+    const send = sendIsCurrent(item, approvals, edit);
+    const response = repDecision(row, approvals);
+    const workflow = workflowFor(row, { response, flags: row.validated ? [] : ["Needs review"], edit, send });
+    return {
+      id,
       company: row.company,
       rep: row.rep,
       demo: isJennyName(row.rep),
@@ -777,10 +861,19 @@ export function listJobs(store, filters = {}, approvals = null) {
       commission: dollars(row.total_comm),
       sale: dollars(row.job_total),
       flags: [...(row.validated ? [] : ["Needs review"]), ...(row.quoteFlags || [])],
-      workflow: workflowFor(row, { response: repDecision(row, approvals), flags: row.validated ? [] : ["Needs review"] }),
-    })),
+      stage: workflow.stage,
+      workflow,
+    };
+  });
+  const stage = ACCOUNTING_STAGES.some((item) => item.id === filters.stage) ? filters.stage : "";
+  const counts = Object.fromEntries(ACCOUNTING_STAGES.map((item) => [item.id, jobs.filter((job) => job.stage === item.id).length]));
+  const visible = stage ? jobs.filter((job) => job.stage === stage) : jobs;
+  return {
+    jobs: visible,
     reps: reps.map((rep) => ({ rep, demo: isJennyName(rep), label: isJennyName(rep) ? `${rep} (demo)` : rep })),
-    count: rows.length,
+    count: visible.length,
+    stageCounts: counts,
+    stages: ACCOUNTING_STAGES,
   };
 }
 

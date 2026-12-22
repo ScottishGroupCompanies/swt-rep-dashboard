@@ -1,4 +1,5 @@
-import { attachApprovalResponses, splitAnsweredApprovals } from "../../src/approval.js";
+import { approvalSentToRep, attachApprovalResponses, sendIsCurrent, splitAnsweredApprovals } from "../../src/approval.js";
+import { readAccountingEdits } from "../lib/store.js";
 import { commissionView, isJennyName, rowsForRep } from "../../src/approved-commissions.js";
 import { attachApprovalMath, attachCommissionMath } from "../../src/commission-math.js";
 import { COMPANIES, companyLabel } from "../../src/reps.js";
@@ -129,7 +130,23 @@ async function attachApprovals(result, session, commissionStore, query, snapshot
   if (JSON.stringify(matches?.matches || {}) !== before) {
     try { await writeQuoteMatches(matches); } catch { /* The dashboard still opens if the match cache cannot be saved. */ }
   }
-  const split = splitAnsweredApprovals(approvedMath.items);
+  let edits = null;
+  try {
+    edits = await readAccountingEdits();
+  } catch {
+    edits = null;
+  }
+  const sent = approvedMath.items
+    .filter((item) => approvalSentToRep(item, stored, edits?.jobs?.[`${item.company}:${item.jobNo || item.zoho || ""}`]))
+    .map((item) => {
+      const send = sendIsCurrent(item, stored, edits?.jobs?.[`${item.company}:${item.jobNo || item.zoho || ""}`]);
+      if (item.response && send && (item.response.at || "") < (send.sentAt || "")) {
+        const { response, ...rest } = item;
+        return rest;
+      }
+      return item;
+    });
+  const split = splitAnsweredApprovals(sent);
   approval.items = split.waiting;
   approval.answered = split.answered.map((item) => ({
     company: item.company,

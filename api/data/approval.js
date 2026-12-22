@@ -1,11 +1,14 @@
 import { JENNY_REP, commissionView, isJennyName } from "../../src/approved-commissions.js";
 import {
+  approvalWaitingOnRep,
+  attachApprovalResponses,
   clearDemoResponses,
   findQueueItem,
   notifyApprovalDecision,
   prepareApprovalRecord,
   recordApproval,
 } from "../../src/approval.js";
+import { readAccountingEdits } from "../lib/store.js";
 import { queryOf, readJson, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
 import { readApprovals, readCommission, storageMode, writeApprovals } from "../lib/store.js";
@@ -68,6 +71,20 @@ export async function handle(req) {
   const queue = commissionView(store, JENNY_REP, { approval: "demo" }).approval?.items || [];
   const item = findQueueItem(queue, body);
   if (!item) return { status: 404, body: { error: "That commission is not waiting for your approval." } };
+  let approvals = null;
+  let edits = null;
+  try {
+    approvals = await readApprovals();
+    edits = await readAccountingEdits();
+  } catch (error) {
+    if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+    return { status: 502, body: { error: "The response could not be saved." } };
+  }
+  const [withResponse] = attachApprovalResponses([item], approvals);
+  const edit = edits?.jobs?.[`${item.company}:${item.jobNo || item.zoho || ""}`];
+  if (!approvalWaitingOnRep(withResponse, approvals, edit)) {
+    return { status: 404, body: { error: "That commission is not waiting for your approval." } };
+  }
   const prepared = prepareApprovalRecord(item, { decision: body.decision, note: body.note, at: now, rep: viewer.name });
   if (prepared.error) return { status: 400, body: { error: prepared.error } };
 

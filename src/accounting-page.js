@@ -193,7 +193,7 @@ function breakdown(job, state = {}) {
       <label class="sheet-check${edited(fields, "amounts.paidByCard")}"><input data-path="amounts.paidByCard" type="checkbox" ${amounts.paidByCard ? "checked" : ""} /> Paid by card</label>
     </div>
     ${job.quoteStatusLabel ? `<p class="notice">${esc(job.quoteStatusLabel)}. No commission until the quote is accepted or invoiced.</p>` : ""}
-    ${(job.mismatches || []).map((note) => `<p class="notice">${esc(note)}</p>`).join("")}
+    ${quoteCheckBlock(job.quoteCheck)}
     <p class="caption">Sheet sale ${money.format(job.sheetSale || 0)} · Sheet commission ${money.format(job.sheetCommission || 0)}</p>
   </article>`;
 }
@@ -219,9 +219,9 @@ function workflowCard(job) {
   const mike = flow.mikeEmail === "not_sent"
     ? `<button type="button" data-accounting-action="mike" disabled aria-disabled="true">Send Mike email</button> <span class="caption">Not sent. Email is a later stage.</span>`
     : `<span class="caption">No Mike email for this job.</span>`;
-  const sent = flow.sentToRepAt
-    ? `Sent ${esc(when(flow.sentToRepAt))}`
-    : `<button type="button" data-accounting-action="sent">Mark sent to rep</button>`;
+  const sent = flow.stage === "disputed" || !flow.sentToRepAt
+    ? `<button type="button" data-accounting-action="sent">${flow.stage === "disputed" ? "Re-send to rep" : "Send to rep"}</button>${flow.sentToRepAt ? ` <span class="caption">Last sent ${esc(when(flow.sentToRepAt))}${flow.sentBy ? ` by ${esc(flow.sentBy)}` : ""}</span>` : ""}`
+    : `Sent ${esc(when(flow.sentToRepAt))}${flow.sentBy ? ` by ${esc(flow.sentBy)}` : ""}`;
   let rep = "Waiting on the rep";
   if (flow.rep?.decision === "agree") rep = `Agreed ${when(flow.rep.at)}`;
   if (flow.rep?.decision === "dispute") rep = `Disputed ${when(flow.rep.at)}${flow.rep.note ? ` — ${flow.rep.note}` : ""}`;
@@ -229,7 +229,7 @@ function workflowCard(job) {
   return `${agree}<section class="card"><h2>Workflow</h2><ul class="workflow-list">
     <li><strong>Validator</strong> ${esc(flow.validator || "Not validated")} ${flags}</li>
     <li><strong>Mike email</strong> ${mike}</li>
-    <li><strong>Accounting approved and sent to rep</strong> ${sent}</li>
+    <li><strong>Send to rep</strong> ${sent}</li>
     <li><strong>Rep</strong> ${esc(rep)}</li>
     <li><strong>Admin approved</strong> ${flow.adminApproved ? "Yes" : "No"}</li>
   </ul>${flow.zeroCommission ? `<p class="caption">This commission is $0. Email for a $0 or nonsensical commission is a later stage, not for each agree.</p>` : ""}</section>`;
@@ -242,20 +242,48 @@ function agreeNotice(jobs) {
   return `<p class="notice agree-notice">Rep agreed. ${esc(line)}</p>`;
 }
 
-function jobTable(list) {
+function quoteCheckBlock(check) {
+  if (!check) return "";
+  const tone = check.state === "match" ? "ok" : check.state === "mismatch" ? "warn" : "muted";
+  const quoteTotal = check.quoteTotal == null ? "—" : money.format(check.quoteTotal);
+  const difference = check.difference == null ? "—" : money.format(check.difference);
+  const quoteBits = [check.quoteNumber, check.status].filter(Boolean).join(" · ");
+  return `<section class="quote-check ${tone}">
+    <h3>Quote check</h3>
+    <p class="quote-check-state">${esc(check.label || "")}</p>
+    <dl>
+      <div><dt>Sheet job total</dt><dd>${money.format(check.sheetTotal || 0)}</dd></div>
+      <div><dt>${String(check.label || "").includes("demo") || check.status === "demo" ? "Demo quote total" : "Zoho quote total"}</dt><dd>${quoteTotal}${quoteBits ? ` <span class="caption">${esc(quoteBits)}</span>` : ""}</dd></div>
+      <div><dt>Difference</dt><dd>${difference}</dd></div>
+    </dl>
+    <p>${esc(check.sentence || "")}</p>
+  </section>`;
+}
+
+function stageTabs(state) {
+  const stages = state.list?.stages || [];
+  const counts = state.list?.stageCounts || {};
+  const current = state.stage || "validate";
+  if (!stages.length) return "";
+  return `<div class="switch accounting-stages">${stages.map((stage) => `<button type="button" data-accounting-stage="${esc(stage.id)}" class="${stage.id === current ? "active" : ""}" aria-pressed="${stage.id === current}">${esc(stage.label)} (${counts[stage.id] || 0})</button>`).join("")}</div>`;
+}
+
+function jobTable(list, stage) {
   const jobs = list?.jobs || [];
-  if (!jobs.length) return `<p class="notice">No commission jobs match these filters.</p>`;
-  return `<div class="scroll"><table class="jobs"><thead><tr>
-    <th>Rep</th><th>Company</th><th>Customer</th><th>Zoho</th><th>Status</th><th>Date sold</th><th>Commission</th><th></th>
+  if (!jobs.length) return `<p class="notice">No commission jobs in this stage.</p>`;
+  const selectable = stage === "validate" || stage === "disputed";
+  return `${selectable ? `<p class="sheet-actions"><label><input type="checkbox" data-accounting-select-all /> Select all</label><button type="button" data-accounting-action="send-selected">${stage === "disputed" ? "Re-send selected" : "Send selected to rep"}</button></p>` : ""}<div class="scroll"><table class="jobs"><thead><tr>
+    ${selectable ? "<th></th>" : ""}<th>Rep</th><th>Company</th><th>Customer</th><th>Zoho</th><th>Status</th><th>Date sold</th><th>Commission</th><th></th>
   </tr></thead><tbody>${jobs.map((job) => `<tr>
+    ${selectable ? `<td><input type="checkbox" data-accounting-pick="${esc(job.id)}" /></td>` : ""}
     <td>${esc(job.demo ? `${job.rep} (demo)` : job.rep)}</td>
     <td>${esc(job.company)}</td>
     <td>${esc(job.customer || "—")}</td>
     <td>${esc(job.zoho || job.jobNo || "—")}</td>
-    <td>${esc(job.statusLabel)}${job.quoteStatusLabel ? ` <span class="pill warn">${esc(job.quoteStatusLabel)}</span>` : ""}${job.workflow?.rep?.decision === "agree" ? ` <span class="pill ok">Rep agreed</span>` : ""}${job.workflow?.rep?.decision === "dispute" ? ` <span class="pill danger">Rep disputed</span>` : ""}${(job.mismatches || []).map((note) => ` <span class="pill danger">${esc(note)}</span>`).join("")}</td>
+    <td>${esc(job.workflow?.validator || job.statusLabel)}${job.needsCheck ? ` <span class="pill warn" title="${esc(job.quoteCheck?.sentence || "Needs check")}">Needs check</span>` : ""}${job.quoteStatusLabel ? ` <span class="pill muted">${esc(job.quoteStatusLabel)}</span>` : ""}${job.workflow?.rep?.decision === "dispute" && job.workflow.rep.note ? ` <span class="caption">${esc(job.workflow.rep.note)}</span>` : ""}${job.math ? ` <span class="caption">List ${job.math.list == null ? esc(job.math.listNote || "not verified") : money.format(job.math.list)} · Charged ${money.format(job.math.charged || 0)}</span>` : ""}</td>
     <td>${esc(job.dateSold || "—")}</td>
     <td class="money">${money.format(job.commission || 0)}</td>
-    <td><button type="button" data-accounting-job="${esc(job.id)}">Open</button></td>
+    <td>${selectable ? `<button type="button" data-accounting-send="${esc(job.id)}">${stage === "disputed" ? "Re-send" : "Send to rep"}</button> ` : ""}<button type="button" data-accounting-job="${esc(job.id)}">Open</button></td>
   </tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -323,7 +351,8 @@ export function renderAccountingPage(state) {
   const tab = state.tab === "payroll" ? "payroll" : "jobs";
   const error = state.error ? `<p class="notice">${esc(state.error)}</p>` : "";
   const demoNote = state.demoView ? `<p class="notice">Demo view. These are Jenny's demo rows.</p>` : "";
-  const body = tab === "payroll" ? `${demoNote}${payroll(state)}` : state.job ? `${demoNote}${breakdown(state.job, state)}` : `<section class="card"><h2>Commission jobs</h2><p class="caption">${state.list ? `${state.list.count || 0} jobs` : "Loading jobs."} SWT and SSG. SHI is later. Edits stay on this accounting view.</p>${demoNote}${agreeNotice(state.list?.jobs)}${jobTable(state.list)}</section>`;
+  const stage = state.stage || "validate";
+  const body = tab === "payroll" ? `${demoNote}${payroll(state)}` : state.job ? `${demoNote}${breakdown(state.job, state)}` : `<section class="card"><h2>Commission jobs</h2>${stageTabs(state)}<p class="caption">${state.list ? `${state.list.count || 0} jobs` : "Loading jobs."} SWT and SSG. SHI is later. Edits stay on this accounting view.</p>${demoNote}${agreeNotice(state.list?.jobs)}${jobTable(state.list, stage)}</section>`;
   return `<div class="accounting">
     <div class="switch accounting-tabs">
       <button type="button" data-accounting-tab="jobs" class="${tab === "jobs" ? "active" : ""}" aria-pressed="${tab === "jobs"}">Commission breakdowns</button>

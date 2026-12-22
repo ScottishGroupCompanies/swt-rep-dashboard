@@ -23,6 +23,7 @@ const accounting = {
   rep: "all",
   status: "all",
   q: "",
+  stage: "validate",
   period: "",
   jobId: "",
   job: null,
@@ -724,6 +725,7 @@ async function refreshAccounting() {
     if (accounting.rep !== "all") params.set("rep", accounting.rep);
     if (accounting.status !== "all") params.set("status", accounting.status);
     if (accounting.q) params.set("q", accounting.q);
+    if (accounting.stage) params.set("stage", accounting.stage);
   }
   const response = await fetch(`/api/data/accounting?${accountingParams(params)}`, {
     credentials: "same-origin",
@@ -767,8 +769,10 @@ async function postAccounting(payload) {
   }
   accounting.error = "";
   accounting.demoView = Boolean(body.demoView);
-  accounting.job = body.job;
-  accounting.jobId = body.job?.id || accounting.jobId;
+  if (body.job) {
+    accounting.job = body.job;
+    accounting.jobId = body.job?.id || accounting.jobId;
+  }
   if (current) render(current);
 }
 
@@ -801,6 +805,28 @@ function handleAccountingClick(event) {
     accounting.jobId = "";
     render(current);
     void refreshAccounting();
+    return true;
+  }
+  const stage = event.target.closest("[data-accounting-stage]");
+  if (stage) {
+    accounting.stage = stage.dataset.accountingStage || "validate";
+    accounting.job = null;
+    accounting.jobId = "";
+    void refreshAccounting();
+    return true;
+  }
+  const sendOne = event.target.closest("[data-accounting-send]");
+  if (sendOne) {
+    void postAccounting({ job: sendOne.dataset.accountingSend, action: "sent-to-rep" }).then(() => {
+      accounting.job = null;
+      accounting.jobId = "";
+      void refreshAccounting();
+    });
+    return true;
+  }
+  const selectAll = event.target.closest("[data-accounting-select-all]");
+  if (selectAll && event.type === "change") {
+    for (const box of document.querySelectorAll("[data-accounting-pick]")) box.checked = selectAll.checked;
     return true;
   }
   const filter = event.target.closest("[data-accounting-filter]");
@@ -869,6 +895,11 @@ function handleAccountingClick(event) {
   }
   if (action === "sent" && accounting.jobId) {
     void postAccounting({ job: accounting.jobId, action: "sent-to-rep" });
+    return true;
+  }
+  if (action === "send-selected") {
+    const jobs = [...document.querySelectorAll("[data-accounting-pick]:checked")].map((box) => box.dataset.accountingPick);
+    if (jobs.length) void postAccounting({ action: "sent-to-rep", jobs }).then(() => refreshAccounting());
     return true;
   }
   if (action === "mike") return true;
