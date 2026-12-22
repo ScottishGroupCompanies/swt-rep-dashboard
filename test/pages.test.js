@@ -309,9 +309,9 @@ describe("pages functions", { concurrency: false }, () => {
     assert.equal(view.headers.get("cache-control"), "no-store");
     assert.equal(view.body.kpis.sales, 90);
     assert.equal(view.body.viewer, "Ada");
-    const payout = view.body.commission.swt.rows.find((row) => row.client === "Pinetree Sample");
-    assert.equal(payout.firstPaidDate, "2026-12-18");
-    assert.equal(payout.secondPaidDate, "2026-01-15");
+    assert.equal(view.body.commission.status, "hidden");
+    assert.equal(storedCommission.reps[0].rows[0].first_paid_date, "2026-12-18");
+    assert.equal(storedCommission.reps[0].rows[0].second_paid_date, "2026-01-15");
 
     const wrong = await call(ingest, "/api/ingest/data", {
       method: "POST",

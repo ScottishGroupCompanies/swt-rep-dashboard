@@ -12,6 +12,7 @@ import { readAccountingEdits } from "../lib/store.js";
 import { queryOf, readJson, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
 import { readApprovals, readCommission, storageMode, writeApprovals } from "../lib/store.js";
+import { approvalProcessAllowed } from "../../src/approval-process.js";
 
 function viewOf(query, body) {
   if (query.view) return String(query.view);
@@ -33,6 +34,9 @@ export async function handle(req) {
   const body = await readJson(req);
   const view = viewOf(queryOf(req), body);
   const now = new Date().toISOString();
+  if (body?.action !== "reset-demo" && !approvalProcessAllowed(viewer, view)) {
+    return { status: 403, body: { error: "Commission approval is closed until January 1, 2027." } };
+  }
 
   if (body?.action === "reset-demo") {
     if (viewer.role !== "admin" || !isJennyName(viewer.demoRep)) {

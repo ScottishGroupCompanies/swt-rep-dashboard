@@ -151,7 +151,7 @@ function breakdown(job, state = {}) {
         <button type="button" data-accounting-action="revert">Revert to Zoho</button>
       </div>
     </div>
-    ${workflowCard(job)}
+    ${state.approvalProcess === false ? "" : workflowCard(job)}
     <p class="caption">${esc(job.company)} · ${esc(job.statusLabel)}${job.demo ? " · Demo rep" : ""} · ${esc(job.calculator?.message || "")}</p>
     ${job.demo ? `<p class="notice">Demo rep. These rows are Jenny's demo sheet, not a live rep.</p>` : ""}
     ${flags ? `<p class="sheet-flags">${flags}</p>` : ""}
@@ -195,8 +195,8 @@ function breakdown(job, state = {}) {
     ${job.quoteStatusLabel ? `<p class="notice">${esc(job.quoteStatusLabel)}. No commission until the quote is accepted or invoiced.</p>` : ""}
     ${quoteCheckBlock(job.quoteCheck, job.priceVerdict)}
     <p class="caption">Sheet sale ${money.format(job.sheetSale || 0)} · Sheet commission ${money.format(job.sheetCommission || 0)}${changeMark(job.commissionChange)}</p>
-    ${job.workflow?.zohoReminder ? `<p class="notice">${esc(job.workflow.zohoReminder)}</p>` : ""}
-    ${sendFooter(job)}
+    ${state.approvalProcess === false ? "" : job.workflow?.zohoReminder ? `<p class="notice">${esc(job.workflow.zohoReminder)}</p>` : ""}
+    ${state.approvalProcess === false ? "" : sendFooter(job)}
   </article>`;
 }
 
@@ -381,13 +381,14 @@ export function renderAccountingPage(state) {
   const error = state.error ? `<p class="notice">${esc(state.error)}</p>` : "";
   const demoNote = state.demoView ? `<p class="notice">Demo view. These are Jenny's demo rows.</p>` : "";
   const stage = state.stage || "validate";
-  const body = tab === "payroll" ? `${demoNote}${payroll(state)}` : state.job ? `${demoNote}${breakdown(state.job, state)}` : `<section class="card"><h2>Commission jobs</h2>${stageTabs(state)}<p class="caption">${state.list ? `${state.list.count || 0} jobs` : "Loading jobs."} SWT and SSG. SHI is later. Edits stay on this accounting view.</p>${demoNote}${agreeNotice(state.list?.jobs)}${jobTable(state.list, stage)}</section>`;
+  const approvalOn = state.approvalProcess !== false && state.list?.approvalProcess !== false;
+  const body = tab === "payroll" ? `${demoNote}${payroll(state)}` : state.job ? `${demoNote}${breakdown(state.job, state)}` : `<section class="card"><h2>Commission jobs</h2>${approvalOn ? stageTabs(state) : ""}<p class="caption">${state.list ? `${state.list.count || 0} jobs` : "Loading jobs."} SWT and SSG. SHI is later. Edits stay on this accounting view.</p>${demoNote}${approvalOn ? agreeNotice(state.list?.jobs) : ""}${jobTable(state.list, stage)}</section>`;
   return `<div class="accounting">
     <div class="switch accounting-tabs">
       <button type="button" data-accounting-tab="jobs" class="${tab === "jobs" ? "active" : ""}" aria-pressed="${tab === "jobs"}">Commission breakdowns</button>
       <button type="button" data-accounting-tab="payroll" class="${tab === "payroll" ? "active" : ""}" aria-pressed="${tab === "payroll"}">Payroll</button>
     </div>
-    ${tab === "jobs" && !state.job ? `<p class="caption">SWT rates: Dana 7%, Amy 5%, Blake, Scott, and John 15%.</p>${filters(state)}` : ""}
+    ${tab === "jobs" && !state.job ? filters(state) : ""}
     ${error}
     ${body}
   </div>`;

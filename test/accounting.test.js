@@ -348,7 +348,9 @@ test("the breakdown page labels the paper sheet and a demo rep", () => {
   assert.equal(html.includes("Dana 7%"), false);
   assert.equal(html.includes("SWT rules"), false);
   const list = renderAccountingPage({ tab: "jobs", company: "all", rep: "all", status: "all", q: "", list: { count: 0, jobs: [] } });
-  assert.match(list, /Dana 7%/);
+  assert.equal(list.includes("Dana 7%"), false);
+  assert.equal(list.includes("Amy 5%"), false);
+  assert.equal(list.includes("15%"), false);
 });
 
 test("accounting API is closed to reps and open to accounting", async () => {
@@ -385,26 +387,10 @@ test("accounting API is closed to reps and open to accounting", async () => {
   const rep = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer ada" }, query: {} });
   assert.equal(rep.status, 403);
   const books = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer books" }, query: {} });
-  assert.equal(books.status, 200);
-  assert.equal(books.body.jobs[0].demo, true);
-  assert.equal(JSON.stringify(books.body).includes("example.com"), false);
-  const savedEdit = await accountingApi({
-    method: "POST",
-    url: "/api/data/accounting",
-    headers: { authorization: "Bearer admin" },
-    body: { job: books.body.jobs[0].id, touched: ["header.warranty"], header: { warranty: "10 year" } },
-  });
-  assert.equal(savedEdit.status, 200);
-  assert.equal(savedEdit.body.job.header.warranty, "10 year");
-  assert.ok(savedEdit.body.job.editedFields.includes("header.warranty"));
-  const reverted = await accountingApi({
-    method: "POST",
-    url: "/api/data/accounting",
-    headers: { authorization: "Bearer admin" },
-    body: { job: books.body.jobs[0].id, revert: true },
-  });
-  assert.equal(reverted.body.job.header.warranty, "");
-  assert.deepEqual(reverted.body.job.editedFields, []);
+  assert.equal(books.status, 403);
+  const adminClosed = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: { authorization: "Bearer admin" }, query: {} });
+  assert.equal(adminClosed.status, 403);
+  assert.equal(JSON.stringify(adminClosed.body).includes("Demo Shop"), false);
   setClerkDepsForTests(null);
   resetMemoryStore();
   for (const [key, value] of Object.entries({

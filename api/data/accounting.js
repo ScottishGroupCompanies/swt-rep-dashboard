@@ -20,6 +20,7 @@ import { resolveCalculatorJob } from "../../src/quote-resolve.js";
 import { queryOf, readJson, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
 import { readAccountingEdits, readApprovals, readCommission, readQuoteMatches, storageMode, writeAccountingEdits, writeApprovals, writeQuoteMatches } from "../lib/store.js";
+import { approvalProcessAllowed, commissionViewAllowed } from "../../src/approval-process.js";
 import { latestAdminMark, recordAdminMark, recordSend, sendIsCurrent } from "../../src/approval.js";
 import { rememberMatch } from "../../src/quote-resolve.js";
 
@@ -97,6 +98,9 @@ export async function handle(req) {
   if (!canSeeAccounting(viewer.role)) {
     return { status: 403, body: { error: "Accounting is limited to admins and accounting." } };
   }
+  if (!commissionViewAllowed(viewer)) {
+    return { status: 403, body: { error: "Commission views are closed until January 1, 2027." } };
+  }
 
   let loaded;
   try {
@@ -109,11 +113,15 @@ export async function handle(req) {
   const demo = jennyDemo(viewer, queryOf(req));
   const scoped = { ...loaded, commission: scopeCommission(loaded.commission, demo), demo };
   if (req.method === "POST") return save(req, viewer, scoped);
-  return read(req, scoped);
+  return read(req, scoped, viewer);
 }
 
 async function save(req, viewer, loaded) {
   const body = await readJson(req);
+  const view = queryOf(req).view || body?.view || "";
+  if ((body?.action === "sent-to-rep" || body?.action === "admin-approved") && !approvalProcessAllowed(viewer, view)) {
+    return { status: 403, body: { error: "Commission approval is closed until January 1, 2027." } };
+  }
   if (body?.action === "sent-to-rep" && Array.isArray(body.jobs)) {
     let approvals = loaded.approvals || { version: 1, responses: [], sends: [] };
     const edits = { ...loaded.edits, jobs: { ...(loaded.edits.jobs || {}) } };
@@ -208,8 +216,9 @@ async function save(req, viewer, loaded) {
   return { status: 200, body: { ok: true, demoView: Boolean(loaded.demo), job: presentJob(row, calculator, edits, approvals) } };
 }
 
-async function read(req, loaded) {
+async function read(req, loaded, viewer) {
   const query = queryOf(req);
+  const approvalProcess = approvalProcessAllowed(viewer, query.view);
   if (query.tab === "payroll") {
     const period = query.period ? periodForDate(query.period) : currentPeriod();
     if (query.period && !period) return { status: 400, body: { error: "Period must be YYYY-MM-DD." } };
@@ -226,14 +235,14 @@ async function read(req, loaded) {
     const row = findRow(loaded.commission, query.job);
     if (!row) return { status: 404, body: { error: "Unknown commission job." } };
     const calculator = await calculatorFor(row);
-    return { status: 200, body: { tab: "job", demoView: Boolean(loaded.demo), job: presentJob(row, calculator, loaded.edits, loaded.approvals) } };
+    return { status: 200, body: { tab: "job", demoView: Boolean(loaded.demo), approvalProcess, job: presentJob(row, calculator, loaded.edits, loaded.approvals) } };
   }
   const filters = {
     company: String(query.company || "all").toUpperCase() === "ALL" ? "all" : String(query.company || "all").toUpperCase(),
     rep: query.rep || "all",
     status: query.status || "all",
     q: query.q || "",
-    stage: query.stage || "",
+    stage: approvalProcess ? query.stage || "" : "",
   };
   if (filters.company !== "all" && filters.company !== "SWT" && filters.company !== "SSG") {
     return { status: 400, body: { error: "Company must be SWT or SSG." } };
@@ -261,7 +270,15 @@ async function read(req, loaded) {
   }
   return {
     status: 200,
-    body: { tab: "jobs", demoView: Boolean(loaded.demo), ...listed, filters },
+    body: {
+      tab: "jobs",
+      demoView: Boolean(loaded.demo),
+      approvalProcess,
+      ...listed,
+      stages: approvalProcess ? listed.stages : [],
+      stageCounts: approvalProcess ? listed.stageCounts : {},
+      filters,
+    },
   };
 }
 

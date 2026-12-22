@@ -264,13 +264,10 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
     headers: as("ada"),
     url: "/api/data/dashboard?company=SWT&rep=jenny",
   });
-  assert.equal(adaDash.body.commission.scope, "rep");
-  assert.equal(adaDash.body.commission.totals.approved, 40);
-  assert.equal(adaDash.body.commission.totals.paid, 20);
-  assert.equal(adaDash.body.commission.totals.unpaid, 20);
-  assert.equal(adaDash.body.commission.swt.rows.some((row) => row.client === "Pinetree Sample"), true);
-  assert.equal(adaDash.body.commission.pending.rows.some((row) => row.client === "Hidden Sample"), true);
-  assert.equal(adaDash.body.commission.totals.approved, 40);
+  assert.equal(adaDash.body.commission.status, "hidden");
+  assert.equal(adaDash.body.commission.totals, undefined);
+  assert.equal(adaDash.body.kpis.sales, 90);
+  assert.equal(JSON.stringify(adaDash.body.commission).includes("Pinetree Sample"), false);
   assert.equal(JSON.stringify(adaDash.body).includes("validator-off"), false);
   assert.equal(JSON.stringify(adaDash.body).includes("Z-HIDE"), false);
   assert.equal(JSON.stringify(adaDash.body).includes("Glass Sample Co"), false);
@@ -302,18 +299,15 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
     jennyDash.body.recent.map((job) => [job.quote, job.amount]),
     [["J-10", 100]],
   );
-  assert.equal(jennyDash.body.commission.approval.open, true);
-  assert.deepEqual(jennyDash.body.commission.approval.items, []);
+  assert.equal(jennyDash.body.commission.status, "ready");
+  assert.equal(jennyDash.body.commission.approval, null);
   const jennyBooks = await accountingApi({ method: "GET", url: "/api/data/accounting", headers: as("admin"), query: { stage: "validate" } });
-  const waitingJob = jennyBooks.body.jobs.find((job) => job.jobNo === "J-11");
-  const jennySend = await accountingApi({ method: "POST", url: "/api/data/accounting", headers: as("admin"), body: { job: waitingJob.id, action: "sent-to-rep" } });
-  assert.equal(jennySend.status, 200);
+  assert.equal(jennyBooks.status, 403);
+  const jennySend = await accountingApi({ method: "POST", url: "/api/data/accounting", headers: as("admin"), body: { job: "missing", action: "sent-to-rep" } });
+  assert.equal(jennySend.status, 403);
   const jennySent = await dashboard({ method: "GET", headers: as("jenny"), url: "/api/data/dashboard?company=SWT" });
-  assert.equal(jennySent.body.commission.approval.items[0].jobNo, "J-11");
-  assert.equal(jennySent.body.commission.approval.items[0].sale, 40);
-  assert.equal(adaDash.body.commission.approval.open, false);
-  assert.deepEqual(adaDash.body.commission.approval.items, []);
-  assert.equal(adaDash.body.commission.totals.approved, 40);
+  assert.equal(jennySent.body.commission.approval, null);
+  assert.equal(adaDash.body.commission.status, "hidden");
   assert.equal(jennyDash.body.commission.totals.approved, 30);
   assert.equal(jennyDash.body.commission.pending.totalComm, 9);
   assert.equal(jennyDash.body.commission.pending.rows[0].client, "Waiting Sample");
@@ -330,18 +324,12 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
     headers: as("admin"),
     url: "/api/data/dashboard?company=SWT",
   });
-  assert.equal(admin.body.commission.approval, null);
-  assert.equal(admin.body.commission.scope, "all");
+  assert.equal(admin.body.commission.status, "hidden");
   assert.equal(admin.body.demoRep, undefined);
   assert.equal(admin.body.personalDemo, undefined);
-  assert.deepEqual(admin.body.commission.swt.reps.map((group) => group.name), ["Ada", "Ben"]);
-  assert.equal(admin.body.commission.ssg.reps.map((group) => group.name).join(","), "Ada");
-  assert.equal(admin.body.commission.pending.rows.some((row) => row.client === "Hidden Sample"), true);
-  assert.equal(admin.body.commission.pending.rows.some((row) => row.client === "Waiting Sample"), false);
-  assert.equal(admin.body.commission.swt.rows.some((row) => row.client === "Hidden Sample"), false);
-  assert.equal(JSON.stringify(admin.body.commission).includes("Ada Example"), false);
   assert.equal(JSON.stringify(admin.body).includes("Jenny"), false);
   assert.equal(JSON.stringify(admin.body).includes("secret-payout-999"), false);
+  assert.equal(JSON.stringify(admin.body).includes("Hidden Sample"), false);
   assert.equal(admin.body.kpis.sales, 90);
   assert.equal(admin.body.leaderboard.some((row) => row.name === "Jenny"), false);
 
@@ -351,9 +339,8 @@ test("each rep upload keeps only that rep's TRUE rows and the admin sees all", a
     headers: as("admin"),
     url: `/api/data/dashboard?company=SWT&rep=${adaKey}`,
   });
-  assert.equal(drilled.body.commission.scope, "rep");
-  assert.equal(drilled.body.commission.swt.rows.some((row) => row.client === "Glass Sample Co"), false);
-  assert.equal(drilled.body.commission.swt.rows.some((row) => row.client === "Pinetree Sample"), true);
+  assert.equal(drilled.body.commission.status, "hidden");
+  assert.equal(drilled.body.kpis.sales, 90);
 
   const clearAda = await commission(
     post(
@@ -405,13 +392,17 @@ test("demo view matches that rep and is ignored without demoRep", async () => {
   assert.equal(asDemo.body.kpis.sales, 100);
   assert.equal(asDemo.body.canAccount, true);
   assert.equal(asRep.body.canAccount, undefined);
-  const { demoRep: shown, personalDemo: demoFlag, canAccount: demoAccount, ...demoBody } = asDemo.body;
+  assert.equal(asRep.body.commission.status, "ready");
+  assert.equal(asDemo.body.commission.approval.open, true);
+  assert.equal(asRep.body.commission.approval, null);
+  const { demoRep: shown, personalDemo: demoFlag, canAccount: demoAccount, commission: demoCommission, ...demoBody } = asDemo.body;
   assert.equal(shown, "Jenny");
   assert.equal(demoFlag, true);
   assert.equal(demoAccount, true);
-  const { personalDemo: repFlag, canAccount: repAccount, ...repBody } = asRep.body;
+  const { personalDemo: repFlag, canAccount: repAccount, commission: repCommission, ...repBody } = asRep.body;
   assert.equal(repFlag, undefined);
   assert.equal(repAccount, undefined);
+  assert.equal(demoCommission.totals.approved, repCommission.totals.approved);
   assert.deepEqual(demoBody, repBody);
 
   const ada = await dashboard({
@@ -422,9 +413,8 @@ test("demo view matches that rep and is ignored without demoRep", async () => {
   assert.equal(ada.body.role, "rep");
   assert.equal(ada.body.demoRep, undefined);
   assert.equal(ada.body.kpis.sales, 90);
-  assert.equal(ada.body.commission.status, "ready");
-  assert.equal(ada.body.commission.totals.approved, 0);
-  assert.equal(ada.body.commission.pending.count, 0);
+  assert.equal(ada.body.commission.status, "hidden");
+  assert.equal(ada.body.commission.totals, undefined);
   assert.equal(JSON.stringify(ada.body).includes("Jenny Sample"), false);
 
   const mine = await dashboard({
@@ -433,13 +423,11 @@ test("demo view matches that rep and is ignored without demoRep", async () => {
     url: "/api/data/dashboard?company=SWT&view=demo",
   });
   assert.equal(mine.body.role, "rep");
-  assert.equal(mine.body.canAccount, true);
+  assert.equal(mine.body.canAccount, undefined);
   assert.equal(mine.body.demoRep, "Ada Example");
   assert.equal(mine.body.personalDemo, false);
   assert.equal(mine.body.kpis.sales, 90);
-  assert.equal(mine.body.commission.status, "ready");
-  assert.equal(mine.body.commission.totals.approved, 0);
-  assert.equal(mine.body.commission.pending.count, 0);
+  assert.equal(mine.body.commission.status, "hidden");
   assert.equal(JSON.stringify(mine.body).includes("Jenny Sample"), false);
 
   const adminView = await dashboard({
@@ -474,7 +462,7 @@ test("demo view matches that rep and is ignored without demoRep", async () => {
   });
   assert.equal(ignored.body.role, "admin");
   assert.equal(ignored.body.demoRep, undefined);
-  assert.equal(ignored.body.commission.scope, "all");
+  assert.equal(ignored.body.commission.status, "hidden");
   assert.equal(ignored.body.kpis.sales, adminView.body.kpis.sales);
 
   const leadSession = await session({ method: "GET", headers: as("lead") });
@@ -513,18 +501,15 @@ test("demo agree and dispute persist, and a real rep queue stays empty", async (
   assert.equal(jenny.status, 200);
 
   const ada = await dashboard({ method: "GET", headers: as("ada"), url: "/api/data/dashboard?company=SWT" });
-  assert.equal(ada.body.commission.approval.open, false);
-  assert.deepEqual(ada.body.commission.approval.items, []);
-  assert.equal(ada.body.commission.pending.rows.some((row) => row.jobNo === "A-2"), true);
-  assert.equal(ada.body.commission.totals.approved, 20);
+  assert.equal(ada.body.commission.status, "hidden");
+  assert.equal(ada.body.commission.approval, undefined);
   assert.equal(ada.body.kpis.sales, 90);
 
   const denied = await approval(post({ decision: "agree", company: "SWT", jobNo: "A-2", quote: "Z-B", note: "no" }, as("ada")));
   assert.equal(denied.status, 403);
   const adaAfter = await dashboard({ method: "GET", headers: as("ada"), url: "/api/data/dashboard?company=SWT" });
   assert.equal(adaAfter.body.kpis.sales, 90);
-  assert.equal(adaAfter.body.commission.totals.approved, 20);
-  assert.equal(adaAfter.body.commission.pending.totalComm, 7);
+  assert.equal(adaAfter.body.commission.status, "hidden");
 
   const demo = await dashboard({
     method: "GET",
@@ -663,7 +648,6 @@ test("demo approve cards carry fake film lines and a real rep queue stays closed
   assert.equal(demo.body.commission.totals.approved, 0);
   assert.equal(JSON.stringify(demo.body).includes("SWT_COMMISSION"), false);
   const ada = await dashboard({ method: "GET", headers: as("ada"), url: "/api/data/dashboard?company=SWT" });
-  assert.equal(ada.body.commission.approval.open, false);
-  assert.deepEqual(ada.body.commission.approval.items, []);
+  assert.equal(ada.body.commission.status, "hidden");
 });
 });

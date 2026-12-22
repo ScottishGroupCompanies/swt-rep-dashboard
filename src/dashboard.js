@@ -750,6 +750,8 @@ async function refreshAccounting() {
   }
   accounting.error = "";
   accounting.demoView = Boolean(body.demoView);
+  if (body.approvalProcess === false) accounting.approvalProcess = false;
+  else if (body.approvalProcess === true) accounting.approvalProcess = true;
   if (body.tab === "payroll") {
     accounting.payroll = body.payroll;
     accounting.period = body.payroll?.period?.start || accounting.period;

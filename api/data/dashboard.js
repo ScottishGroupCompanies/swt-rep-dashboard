@@ -9,6 +9,7 @@ import { queryOf, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
 import { readApprovals, readCommission, readHistoryAll, readQuoteMatches, readQuoteStatus, readSnapshot, writeQuoteMatches } from "../lib/store.js";
 import { attachJobQuoteStatus } from "../../src/quote-status.js";
+import { approvalProcessOpen, commissionViewAllowed } from "../../src/approval-process.js";
 
 function emptySnapshot() {
   return {
@@ -37,6 +38,19 @@ export async function handle(req) {
   const rejected = rejectViewer(viewer);
   if (rejected) return rejected;
   if (viewer.role === "accounting") {
+    if (!commissionViewAllowed(viewer)) {
+      return {
+        status: 200,
+        body: {
+          role: "accounting",
+          viewer: viewer.name,
+          accountingOnly: false,
+          companies: [],
+          commission: { status: "hidden" },
+          message: "Commission views are closed until January 1, 2027.",
+        },
+      };
+    }
     return {
       status: 200,
       body: {
@@ -69,12 +83,15 @@ export async function handle(req) {
   const hasHistory = ["swt", "ssg", "shi"].some((key) => history?.[key]?.jobs?.length);
   if (!snapshot && !hasHistory) {
     if (session.role === "rep") {
-      return attachQuoteStatuses(
-        await attachApprovals(annotate(buildDashboard(emptySnapshot(), session, query, commissionStore), viewer), session, commissionStore, query, emptySnapshot()),
-        session,
+      return hideCommissionViews(
+        await attachQuoteStatuses(
+          await attachApprovals(annotate(buildDashboard(emptySnapshot(), session, query, commissionStore), viewer), session, commissionStore, query, emptySnapshot()),
+          session,
+        ),
+        viewer,
       );
     }
-    return annotate({
+    return hideCommissionViews(annotate({
       status: 200,
       body: {
         empty: true,
@@ -83,12 +100,23 @@ export async function handle(req) {
         companies: ["SGC", ...COMPANIES].map((id) => ({ id, label: companyLabel(id) })),
         commission: commissionView(commissionStore, null, { all: session.role === "admin", omitDemo: true }),
       },
-    }, viewer);
+    }, viewer), viewer);
   }
-  return attachQuoteStatuses(
-    await attachApprovals(annotate(buildDashboard(mergeSales(snapshot || emptySnapshot(), history), session, query, commissionStore), viewer), session, commissionStore, query, snapshot),
-    session,
+  return hideCommissionViews(
+    await attachQuoteStatuses(
+      await attachApprovals(annotate(buildDashboard(mergeSales(snapshot || emptySnapshot(), history), session, query, commissionStore), viewer), session, commissionStore, query, snapshot),
+      session,
+    ),
+    viewer,
   );
+}
+
+function hideCommissionViews(result, viewer) {
+  if (!result?.body || commissionViewAllowed(viewer)) return result;
+  result.body.commission = { status: "hidden" };
+  delete result.body.canAccount;
+  result.body.accountingOnly = false;
+  return result;
 }
 
 async function attachQuoteStatuses(result, session) {
@@ -124,6 +152,11 @@ function mathRepName(session, query, snapshot, commissionStore) {
 async function attachApprovals(result, session, commissionStore, query, snapshot) {
   let commission = result?.body?.commission;
   if (!commission || commission.status !== "ready") return result;
+  const demoPreview = result.body?.personalDemo === true && String(query?.view || "") === "demo";
+  if (!approvalProcessOpen() && !demoPreview) {
+    commission.approval = null;
+    return result;
+  }
   if (session?.role === "rep" && isJennyName(session.rep)) {
     let marks = [];
     try {
