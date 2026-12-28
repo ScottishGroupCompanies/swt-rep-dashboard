@@ -172,7 +172,7 @@ In the Pages project settings, set the build command to `npm run build` and the 
 | `DATA_INGEST_TOKEN` | Bearer token for the hourly sales upload |
 | `COMMISSION_INGEST_TOKEN` | Bearer token for the commission upload |
 | `DASHBOARD_EXCLUDE_REPS` | Optional extra non-person codes, comma-separated |
-| `DASHBOARD_SWT_REPS` | Optional comma-separated Designer names shown as SWT reps. Anyone else on SWT stays in the company total as Other/House and is omitted from SWT rep lists, except the two active SWT admins who sell on that sheet. SSG and SHI are unchanged. |
+| `DASHBOARD_SWT_REPS` | Optional comma-separated Designer names shown as SWT reps. Anyone else on SWT stays in the company total as Other/House and is omitted from SWT rep lists, except named SWT people the dashboard always lists, including a listed rep with no jobs yet. Legacy initials stay on their current handling. SSG and SHI are unchanged. |
 | `DASHBOARD_ACCOUNTING_EMAILS` | Optional comma-separated emails that may open Accounting. A rep entry is never upgraded. |
 | `SWT_COMMISSION_API_KEY` | Read-only key for `https://swt-commission-calculator.vercel.app/api/v1/jobs`. SWT line items and list prices need it. The accounting sheet still opens from the commission upload without it. |
 | `SWT_COMMISSION_API_BASE` | Optional. Defaults to `https://swt-commission-calculator.vercel.app`. |

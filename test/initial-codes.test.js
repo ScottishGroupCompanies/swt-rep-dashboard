@@ -101,9 +101,16 @@ test("careerReps omits unmatched initials and leaderboard folds them without dro
       const board = leaderboard(jobs, snapshot, company, "2026");
       assert.deepEqual(
         board.map((row) => row.name).sort(),
-        ["Brooke", "HOO", "Jim", "Martin", "Mike", "Other/House"],
+        company === "SWT"
+          ? ["Brooke", "HOO", "Jim", "Katie", "Martin", "Mike", "Other/House", "Taylor"]
+          : ["Brooke", "HOO", "Jim", "Martin", "Mike", "Other/House"],
         company,
       );
+      if (company === "SWT") {
+        const taylor = board.find((row) => row.name === "Taylor");
+        assert.equal(taylor.sales, 0, company);
+        assert.equal(taylor.jobs, 0, company);
+      }
       const house = board.find((row) => row.name === "Other/House");
       assert.equal(house.house, true, company);
       assert.equal(house.login, false, company);
@@ -124,7 +131,13 @@ test("careerReps omits unmatched initials and leaderboard folds them without dro
         company,
       );
       const picker = board.filter((row) => !row.house);
-      assert.deepEqual(picker.map((row) => row.name).sort(), ["Brooke", "HOO", "Jim", "Martin", "Mike"], company);
+      assert.deepEqual(
+        picker.map((row) => row.name).sort(),
+        company === "SWT"
+          ? ["Brooke", "HOO", "Jim", "Katie", "Martin", "Mike", "Taylor"]
+          : ["Brooke", "HOO", "Jim", "Martin", "Mike"],
+        company,
+      );
       assert.equal(picker.some((row) => row.repKey === repKey("MO")), false, company);
 
       const view = buildDashboard(snapshot, { role: "admin", name: "Admin", rep: null }, { company, year: "2026" });

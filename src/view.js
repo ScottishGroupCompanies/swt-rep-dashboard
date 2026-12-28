@@ -2,7 +2,7 @@ import { commissionView, isJennyName, jennySalesJobs, JENNY_REP, rowsForRep, sam
 import { change } from "./compare.js";
 import { compareReps } from "./rep-compare.js";
 import { COMPANIES, companyLabel, firstName, isExcludedRep, isUnmatchedInitialCode, repKey } from "./reps.js";
-import { hideKatie, isHouseSwtRep, OTHER_HOUSE, repLabel } from "./swt-reps.js";
+import { hideKatie, isHouseSwtRep, isSwtAlwaysListedRep, OTHER_HOUSE, repLabel, swtAlwaysListedReps } from "./swt-reps.js";
 import { allJobs, dollars, monthLabel, sumCents } from "./sales.js";
 import { buildSgcReport } from "./sgc.js";
 
@@ -63,6 +63,7 @@ function fullNames(snapshot) {
   const names = new Set();
   for (const row of snapshot?.reps?.reps || []) names.add(row.rep);
   for (const job of allJobs(snapshot)) names.add(job.rep);
+  for (const name of swtAlwaysListedReps()) names.add(name);
   return [...names];
 }
 
@@ -138,6 +139,9 @@ export function leaderboard(jobs, snapshot, company, year) {
   for (const job of jobs) {
     if (job.company === company) names.add(job.rep);
   }
+  if (company === "SWT") {
+    for (const name of swtAlwaysListedReps()) names.add(name);
+  }
   let houseJobs = 0;
   let houseCents = 0;
   const rows = [];
@@ -152,12 +156,13 @@ export function leaderboard(jobs, snapshot, company, year) {
       houseCents += sumCents(mine);
       continue;
     }
-    const isActive = active.get(rep) === true;
+    const rosterActive = active.get(rep) === true;
+    const isActive = active.has(rep) ? rosterActive : company === "SWT" && isSwtAlwaysListedRep(rep);
     rows.push({
       repKey: repKey(rep),
       name: repLabel(rep, company),
       active: isActive,
-      login: isActive && !isExcludedRep(rep),
+      login: rosterActive && !isExcludedRep(rep),
       jobs: mine.length,
       sales: dollars(sumCents(mine)),
     });

@@ -60,8 +60,12 @@ test("SWT lists only allowlisted reps and keeps the sheet total", () => {
     assert.equal(swt.body.kpis.sales, 170);
     assert.deepEqual(
       swt.body.leaderboard.map((row) => row.name).sort(),
-      ["Dana", "HOO", "Mike", "Other/House"],
+      ["Dana", "HOO", "Katie", "Mike", "Other/House", "Taylor"],
     );
+    const taylorRow = swt.body.leaderboard.find((row) => row.name === "Taylor");
+    assert.equal(taylorRow.sales, 0);
+    assert.equal(taylorRow.jobs, 0);
+    assert.equal(taylorRow.house, undefined);
     const mikeRow = swt.body.leaderboard.find((row) => row.name === "Mike");
     assert.equal(mikeRow.sales, 50);
     assert.equal(mikeRow.jobs, 1);
@@ -143,6 +147,7 @@ test("SWT admin leaderboard includes the two always-listed admins with their sal
         ["Katie", 45, 1],
         ["Other/House", 30, 1],
         ["HOO", 10, 1],
+        ["Taylor", 0, 0],
       ],
     );
     const katieRow = swt.body.leaderboard.find((row) => row.name === "Katie");
@@ -175,6 +180,88 @@ test("SWT admin leaderboard includes the two always-listed admins with their sal
         ["Mike", 15, false],
       ],
     );
+  } finally {
+    if (previous == null) delete process.env.DASHBOARD_SWT_REPS;
+    else process.env.DASHBOARD_SWT_REPS = previous;
+  }
+});
+
+test("SWT lists Taylor with no jobs and does not map TR to him", () => {
+  const previous = process.env.DASHBOARD_SWT_REPS;
+  process.env.DASHBOARD_SWT_REPS = allowlist;
+  try {
+    const jobs = [
+      job("Dana Hojnacki", "SWT", 80),
+      job("TR", "SWT", 25),
+      job("Katie Hidden", "SWT", 30),
+    ];
+    const snap = {
+      swt: { jobs },
+      ssg: { jobs: [job("Taylor Richardson", "SSG", 9)] },
+      shi: { jobs: [] },
+      reps: {
+        reps: [
+          { company: "SWT", rep: "Dana Hojnacki", active: true },
+          { company: "SWT", rep: "Taylor Richardson", active: false },
+          { company: "SWT", rep: "TR", active: true },
+          { company: "SSG", rep: "Taylor Richardson", active: true },
+        ],
+      },
+    };
+    const admin = { role: "admin", name: "Admin", rep: null };
+    const swt = buildDashboard(snap, admin, { company: "SWT", year: "2026" });
+    assert.equal(swt.body.kpis.sales, 135);
+    const taylor = swt.body.leaderboard.find((row) => row.name === "Taylor");
+    assert.equal(taylor.sales, 0);
+    assert.equal(taylor.jobs, 0);
+    assert.equal(taylor.active, false);
+    assert.equal(taylor.repKey, repKey("Taylor Richardson"));
+    assert.equal(swt.body.leaderboard.some((row) => row.name === "TR"), false);
+    const house = swt.body.leaderboard.find((row) => row.name === "Other/House");
+    assert.equal(house.sales, 55);
+    assert.equal(house.jobs, 2);
+    assert.equal(JSON.stringify(swt.body).includes("Taylor Richardson"), false);
+    assert.equal(swt.body.recent.some((row) => row.rep === "Other/House" && row.amount === 25), true);
+    assert.equal(swt.body.recent.some((row) => row.rep === "Taylor"), false);
+    assert.equal(swt.body.jobs.some((row) => row.rep === "TR" || row.repKey === repKey("TR")), false);
+
+    const opened = buildDashboard(snap, admin, { company: "SWT", year: "2026", rep: repKey("Taylor Richardson") });
+    assert.equal(opened.status, 200);
+    assert.equal(opened.body.viewing, "Taylor");
+    assert.equal(opened.body.kpis.sales, 0);
+    assert.equal(opened.body.kpis.jobs, 0);
+    assert.equal(opened.body.leaderboard, null);
+
+    const ssg = buildDashboard(snap, admin, { company: "SSG", year: "2026" });
+    assert.deepEqual(ssg.body.leaderboard.map((row) => [row.name, row.sales]), [["Taylor", 9]]);
+  } finally {
+    if (previous == null) delete process.env.DASHBOARD_SWT_REPS;
+    else process.env.DASHBOARD_SWT_REPS = previous;
+  }
+});
+
+test("SWT shows Taylor at zero when he is missing from the roster", () => {
+  const previous = process.env.DASHBOARD_SWT_REPS;
+  process.env.DASHBOARD_SWT_REPS = allowlist;
+  try {
+    const snap = {
+      swt: { jobs: [job("Dana Hojnacki", "SWT", 80)] },
+      ssg: { jobs: [] },
+      shi: { jobs: [] },
+      reps: { reps: [{ company: "SWT", rep: "Dana Hojnacki", active: true }] },
+    };
+    const admin = { role: "admin", name: "Admin", rep: null };
+    const swt = buildDashboard(snap, admin, { company: "SWT", year: "2026" });
+    const taylor = swt.body.leaderboard.find((row) => row.name === "Taylor");
+    assert.equal(taylor.sales, 0);
+    assert.equal(taylor.jobs, 0);
+    assert.equal(taylor.active, true);
+    assert.equal(taylor.login, false);
+    assert.equal(swt.body.leaderboard.some((row) => !row.house && row.repKey === taylor.repKey), true);
+    const opened = buildDashboard(snap, admin, { company: "SWT", rep: taylor.repKey });
+    assert.equal(opened.status, 200);
+    assert.equal(opened.body.kpis.sales, 0);
+    assert.equal(opened.body.leaderboard, null);
   } finally {
     if (previous == null) delete process.env.DASHBOARD_SWT_REPS;
     else process.env.DASHBOARD_SWT_REPS = previous;

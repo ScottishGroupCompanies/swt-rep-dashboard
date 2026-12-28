@@ -236,6 +236,8 @@ describe("pages functions", { concurrency: false }, () => {
     assert.equal(runWithEnv({ DASHBOARD_EXCLUDE_REPS: "QX" }, () => isExcludedRep("QX")), true);
     assert.equal(isExcludedRep("QX"), false);
     assert.equal(runWithEnv({ DASHBOARD_SWT_REPS: "Ada Example" }, () => isSwtListedRep("Ben Sample")), false);
+    assert.equal(runWithEnv({ DASHBOARD_SWT_REPS: "Ada Example" }, () => isSwtListedRep("Taylor Richardson")), true);
+    assert.equal(runWithEnv({ DASHBOARD_SWT_REPS: "Ada Example" }, () => isSwtListedRep("TR")), false);
     assert.equal(isSwtListedRep("Ben Sample"), true);
   });
 

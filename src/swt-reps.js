@@ -13,10 +13,20 @@ function norm(value) {
 }
 
 /**
- * Active SWT admins who sell on the SWT sheet. They stay on the SWT leaderboard
- * even when DASHBOARD_SWT_REPS omits them. SSG and SHI ignore this list.
+ * SWT people who stay on the SWT leaderboard even when DASHBOARD_SWT_REPS omits
+ * them, including a listed rep with no jobs yet. SSG and SHI ignore this list.
+ * Legacy initials such as TR are not mapped here.
  */
-const SWT_ALWAYS_LISTED = ["Katie Pelowich Faith", "Mike Kinsey"];
+const SWT_ALWAYS_LISTED = ["Katie Pelowich Faith", "Mike Kinsey", "Taylor Richardson"];
+
+export function swtAlwaysListedReps() {
+  return [...SWT_ALWAYS_LISTED];
+}
+
+export function isSwtAlwaysListedRep(name) {
+  const wanted = norm(name);
+  return Boolean(wanted) && SWT_ALWAYS_LISTED.some((item) => norm(item) === wanted);
+}
 
 /** Comma-separated Designer names. Empty means SWT lists every person, as before. */
 export function swtAllowlist() {
@@ -28,7 +38,7 @@ export function swtAllowlist() {
 
 export function isSwtListedRep(name) {
   const wanted = norm(name);
-  if (wanted && SWT_ALWAYS_LISTED.some((item) => norm(item) === wanted)) return true;
+  if (isSwtAlwaysListedRep(wanted)) return true;
   const list = swtAllowlist();
   if (!list.length) return true;
   if (!wanted) return false;
