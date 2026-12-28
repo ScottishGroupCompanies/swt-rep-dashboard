@@ -12,6 +12,12 @@ function norm(value) {
     .toLowerCase();
 }
 
+/**
+ * Active SWT admins who sell on the SWT sheet. They stay on the SWT leaderboard
+ * even when DASHBOARD_SWT_REPS omits them. SSG and SHI ignore this list.
+ */
+const SWT_ALWAYS_LISTED = ["Katie Pelowich Faith", "Mike Kinsey"];
+
 /** Comma-separated Designer names. Empty means SWT lists every person, as before. */
 export function swtAllowlist() {
   return getEnv("DASHBOARD_SWT_REPS")
@@ -21,9 +27,10 @@ export function swtAllowlist() {
 }
 
 export function isSwtListedRep(name) {
+  const wanted = norm(name);
+  if (wanted && SWT_ALWAYS_LISTED.some((item) => norm(item) === wanted)) return true;
   const list = swtAllowlist();
   if (!list.length) return true;
-  const wanted = norm(name);
   if (!wanted) return false;
   return list.some((item) => norm(item) === wanted);
 }
