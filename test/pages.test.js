@@ -7,6 +7,7 @@ import * as session from "../functions/api/auth/session.js";
 import * as accounting from "../functions/api/data/accounting.js";
 import * as dashboard from "../functions/api/data/dashboard.js";
 import * as approval from "../functions/api/data/approval.js";
+import * as disputeAttachment from "../functions/api/data/dispute-attachment.js";
 import * as commission from "../functions/api/ingest/commission.js";
 import * as quoteStatus from "../functions/api/ingest/quote-status.js";
 import * as ingest from "../functions/api/ingest/data.js";
@@ -36,6 +37,7 @@ const ROUTES = [
   ["/api/auth/logout", logout],
   ["/api/data/dashboard", dashboard],
   ["/api/data/approval", approval],
+  ["/api/data/dispute-attachment", disputeAttachment],
   ["/api/data/accounting", accounting],
   ["/api/ingest/data", ingest],
   ["/api/ingest/commission", commission],
@@ -169,6 +171,7 @@ describe("pages functions", { concurrency: false }, () => {
       "/api/auth/logout",
       "/api/data/dashboard",
       "/api/data/approval",
+      "/api/data/dispute-attachment",
       "/api/data/accounting",
       "/api/ingest/data",
       "/api/ingest/commission",

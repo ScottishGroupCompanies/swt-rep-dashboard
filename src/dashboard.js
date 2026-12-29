@@ -1,5 +1,5 @@
 import { readAccountingForm, renderAccountingPage } from "./accounting-page.js";
-import { approvalDecisionFrom, approvalNote, beginApprovalSend, failApprovalSend } from "./approval-client.js";
+import { approvalDecisionFrom, approvalFileError, approvalFiles, approvalNote, beginApprovalSend, describeApprovalFiles, failApprovalSend, fileToBase64 } from "./approval-client.js";
 import { approvalPageAfterRemoval, omitQueuedPending, renderApprovalSection, renderCommissionPage } from "./commission-page.js";
 import { change, comparePeriods, orientPeriods, periodChange, presets, topStates, typeRows } from "./compare.js";
 import { canonicalMonth } from "./months.js";
@@ -1715,12 +1715,61 @@ function removeAnsweredCard(card) {
   approvalPage = approvalPageAfterRemoval(approvalPage, approval.items.length);
 }
 
+async function uploadDisputeFiles(card) {
+  const files = approvalFiles(card);
+  const problem = approvalFileError(files);
+  if (problem) throw new Error(problem);
+  const attachments = [];
+  for (const file of files) {
+    const response = await fetch("/api/data/dispute-attachment", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", ...(await clerkHeaders()) },
+      body: JSON.stringify({
+        company: card.dataset.approvalCompany,
+        jobNo: card.dataset.approvalJob,
+        quote: card.dataset.approvalQuote,
+        filename: file.name,
+        contentType: file.type,
+        data: await fileToBase64(file),
+        view: view.mode === "demo" && demoRep ? "demo" : undefined,
+      }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error || "Could not save that attachment.");
+    attachments.push(body.attachment);
+  }
+  return attachments;
+}
+
+async function downloadDisputeAttachment(id, filename) {
+  const response = await fetch(`/api/data/dispute-attachment?id=${encodeURIComponent(id)}`, {
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: await clerkHeaders(),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error || "Could not download that attachment.");
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename || "attachment";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 async function submitApproval(button) {
   const card = button.closest("[data-approval-id]");
   const decision = approvalDecisionFrom(button, card);
   if (!decision || !beginApprovalSend(card)) return;
   const note = approvalNote(card);
   try {
+    const attachments = decision === "dispute" ? await uploadDisputeFiles(card) : [];
     const response = await fetch("/api/data/approval", {
       method: "POST",
       credentials: "same-origin",
@@ -1731,6 +1780,7 @@ async function submitApproval(button) {
         jobNo: card.dataset.approvalJob,
         quote: card.dataset.approvalQuote,
         note,
+        attachments,
         view: view.mode === "demo" && demoRep ? "demo" : undefined,
       }),
     });
@@ -1745,8 +1795,8 @@ async function submitApproval(button) {
     removeAnsweredCard(card);
     if (current) render(current);
     showApprovalToast(`${quote} sent to accounting`);
-  } catch {
-    failApprovalSend(card, decision, "Could not save that response.");
+  } catch (error) {
+    failApprovalSend(card, decision, error?.message || "Could not save that response.");
   }
 }
 
@@ -1783,6 +1833,14 @@ document.body.addEventListener("click", (event) => {
   const approvalRetry = event.target.closest("[data-approval-retry]");
   if (approvalRetry) {
     void submitApproval(approvalRetry);
+    return;
+  }
+  const attachmentButton = event.target.closest("[data-dispute-attachment]");
+  if (attachmentButton) {
+    void downloadDisputeAttachment(attachmentButton.dataset.disputeAttachment, attachmentButton.textContent).catch((error) => {
+      accounting.error = error?.message || "Could not download that attachment.";
+      if (current) render(current);
+    });
     return;
   }
   const noteToggle = event.target.closest("[data-approval-note-toggle]");
@@ -1887,6 +1945,15 @@ document.body.addEventListener("input", (event) => {
 document.body.addEventListener("change", (event) => {
   if (event.target?.dataset?.path) event.target.dataset.touched = "yes";
   if (handleAccountingClick(event)) return;
+  const fileInput = event.target.closest?.("[data-approval-files]");
+  if (fileInput) {
+    const card = fileInput.closest("[data-approval-id]");
+    const list = card?.querySelector("[data-approval-file-list]");
+    const files = approvalFiles(card);
+    const problem = approvalFileError(files);
+    if (list) list.textContent = problem || describeApprovalFiles(files);
+    return;
+  }
   if ((event.target.id === "commissionMonth" || event.target.id === "commissionYear") && !rendering && current) {
     resetPageLists();
     if (event.target.id === "commissionMonth") view.commissionMonth = event.target.value;

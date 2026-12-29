@@ -52,11 +52,18 @@ export async function toNodeRequest(request) {
 
 function toResponse(result) {
   const headers = new Headers();
-  headers.set("Content-Type", "application/json; charset=utf-8");
   headers.set("Cache-Control", "no-store");
   for (const [key, value] of Object.entries(result?.headers || {})) {
     if (value != null) headers.set(key, String(value));
   }
+  if (result?.bytes) {
+    if (!headers.has("Content-Type")) headers.set("Content-Type", "application/octet-stream");
+    return new Response(result.bytes, {
+      status: result?.status || 500,
+      headers,
+    });
+  }
+  headers.set("Content-Type", "application/json; charset=utf-8");
   return new Response(JSON.stringify(result?.body ?? {}), {
     status: result?.status || 500,
     headers,

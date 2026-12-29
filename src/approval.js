@@ -4,6 +4,7 @@
  * notifyApprovalDecision is the only hook that will send it.
  */
 import { isJennyName } from "./approved-commissions.js";
+import { approvalEmailPayload, publicAttachments } from "./dispute-attachments.js";
 
 const MAX_NOTE = 1000;
 const MAX_QUOTE = 80;
@@ -27,11 +28,12 @@ export function findQueueItem(items, body) {
   }) || null;
 }
 
-export function prepareApprovalRecord(item, { decision, note, at, rep } = {}) {
+export function prepareApprovalRecord(item, { decision, note, at, rep, attachments } = {}) {
   if (decision !== "agree" && decision !== "dispute") return { error: "Choose agree or dispute." };
   const quote = clip(item?.jobNo || item?.zoho || item?.quote, MAX_QUOTE);
   const company = item?.company === "SSG" ? "SSG" : item?.company === "SWT" ? "SWT" : "";
   if (!quote || !company) return { error: "That commission is not waiting for your approval." };
+  const files = decision === "dispute" ? publicAttachments(attachments) : [];
   return {
     record: {
       rep: clip(rep, 120) || "Jenny",
@@ -41,6 +43,7 @@ export function prepareApprovalRecord(item, { decision, note, at, rep } = {}) {
       note: clip(note, MAX_NOTE),
       at: clip(at, 40),
       demo: true,
+      attachments: files,
     },
   };
 }
@@ -177,6 +180,7 @@ export function attachApprovalResponses(items, store) {
         decision: hit.decision,
         note: clip(hit.note, MAX_NOTE),
         at: clip(hit.at, 40),
+        attachments: publicAttachments(hit.attachments),
       },
     };
   });
@@ -185,7 +189,8 @@ export function attachApprovalResponses(items, store) {
 /**
  * Later stage: email accounting for a dispute, or for a $0 / nonsensical commission.
  * An agree does not email accounting. This stays a no-op until that mailer is added.
+ * The prepared email includes authenticated attachment download links.
  */
-export async function notifyApprovalDecision(_record) {
-  return { sent: false };
+export async function notifyApprovalDecision(record) {
+  return { sent: false, email: approvalEmailPayload(record) };
 }

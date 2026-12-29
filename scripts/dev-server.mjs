@@ -8,6 +8,7 @@ import clerkConfig from "../api/auth/clerk-config.js";
 import dashboard from "../api/data/dashboard.js";
 import accountingApi from "../api/data/accounting.js";
 import approvalApi from "../api/data/approval.js";
+import disputeAttachmentApi from "../api/data/dispute-attachment.js";
 import ingestData from "../api/ingest/data.js";
 import ingestCommission from "../api/ingest/commission.js";
 import ingestQuoteStatus from "../api/ingest/quote-status.js";
@@ -20,6 +21,7 @@ const routes = {
   "/api/auth/clerk-config": clerkConfig,
   "/api/data/dashboard": dashboard,
   "/api/data/approval": approvalApi,
+  "/api/data/dispute-attachment": disputeAttachmentApi,
   "/api/data/accounting": accountingApi,
   "/api/ingest/data": ingestData,
   "/api/ingest/commission": ingestCommission,

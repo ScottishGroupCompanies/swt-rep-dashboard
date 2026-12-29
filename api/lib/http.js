@@ -1,12 +1,17 @@
 export function send(res, result) {
   const headers = {
-    "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     ...(result.headers || {}),
   };
+  if (!result.bytes && !headers["Content-Type"]) headers["Content-Type"] = "application/json; charset=utf-8";
+  if (result.bytes && !headers["Content-Type"]) headers["Content-Type"] = "application/octet-stream";
   res.statusCode = result.status;
   for (const [key, value] of Object.entries(headers)) {
     if (value != null) res.setHeader(key, value);
+  }
+  if (result.bytes) {
+    res.end(Buffer.from(result.bytes));
+    return;
   }
   res.end(JSON.stringify(result.body ?? {}));
 }

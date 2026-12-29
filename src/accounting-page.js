@@ -240,11 +240,16 @@ function workflowCard(job) {
   if (flow.rep?.decision === "agree") rep = `Agreed ${when(flow.rep.at)}`;
   if (flow.rep?.decision === "dispute") rep = `Disputed ${when(flow.rep.at)}${flow.rep.note ? ` — ${flow.rep.note}` : ""}`;
   const agree = flow.rep?.decision === "agree" ? `<p class="notice agree-notice">Rep agreed ${esc(when(flow.rep.at))}.</p>` : "";
+  const files = Array.isArray(flow.rep?.attachments) ? flow.rep.attachments : [];
+  const attachments = files.length
+    ? `<ul class="dispute-attachments">${files.map((file) => `<li><button type="button" data-dispute-attachment="${esc(file.id)}">${esc(file.filename || "Attachment")}</button></li>`).join("")}</ul>`
+    : flow.rep?.decision === "dispute" ? `<p class="caption">No attachments.</p>` : "";
   return `${agree}<section class="card"><h2>Workflow</h2><ul class="workflow-list">
     <li><strong>Validator</strong> ${esc(flow.validator || "Not validated")} ${flags}</li>
     <li><strong>Mike email</strong> ${mike}</li>
     <li><strong>Send to rep</strong> ${sent}</li>
     <li><strong>Rep</strong> ${esc(rep)}</li>
+    <li><strong>Attachments</strong> ${attachments || "None"}</li>
     <li><strong>Admin approved</strong> ${flow.adminApproved ? "Yes" : "No"}</li>
   </ul>${flow.zeroCommission ? `<p class="caption">This commission is $0. Email for a $0 or nonsensical commission is a later stage, not for each agree.</p>` : ""}</section>`;
 }
@@ -309,7 +314,7 @@ function jobTable(list, stage) {
     <td>${esc(job.company)}</td>
     <td>${esc(job.customer || "—")}</td>
     <td>${esc(job.zoho || job.jobNo || "—")}</td>
-    <td>${esc(job.workflow?.validator || job.statusLabel)}${job.issue ? ` <span class="pill warn">${esc(job.issue)}</span>` : ""}${job.quoteStatusLabel ? ` <span class="pill muted">${esc(job.quoteStatusLabel)}</span>` : ""}${job.workflow?.rep?.decision === "dispute" && job.workflow.rep.note ? ` <span class="caption">${esc(job.workflow.rep.note)}</span>` : ""}${job.math ? ` <span class="caption">List ${job.math.list == null ? esc(job.math.listNote || "not verified") : money.format(job.math.list)} · Charged ${money.format(job.math.charged || 0)}</span>` : ""}</td>
+    <td>${esc(job.workflow?.validator || job.statusLabel)}${job.issue ? ` <span class="pill warn">${esc(job.issue)}</span>` : ""}${job.quoteStatusLabel ? ` <span class="pill muted">${esc(job.quoteStatusLabel)}</span>` : ""}${job.workflow?.rep?.decision === "dispute" && job.workflow.rep.note ? ` <span class="caption">${esc(job.workflow.rep.note)}</span>` : ""}${job.workflow?.rep?.attachments?.length ? ` <span class="pill muted">${job.workflow.rep.attachments.length} attachment${job.workflow.rep.attachments.length === 1 ? "" : "s"}</span>` : ""}${job.math ? ` <span class="caption">List ${job.math.list == null ? esc(job.math.listNote || "not verified") : money.format(job.math.list)} · Charged ${money.format(job.math.charged || 0)}</span>` : ""}</td>
     <td>${esc(job.dateSold || "—")}</td>
     <td class="money">${money.format(job.commission || 0)}${changeMark(job.commissionChange)}</td>
     <td><button type="button" data-accounting-job="${esc(job.id)}">Open</button></td>

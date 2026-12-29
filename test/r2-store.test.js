@@ -4,10 +4,12 @@ import { getEnv, runWithEnv } from "../api/lib/env.js";
 import {
   memoryCommission,
   readCommission,
+  readAttachment,
   readHistory,
   readSnapshot,
   resetMemoryStore,
   storageMode,
+  writeAttachment,
   writeCommission,
   writeHistory,
   writeSnapshot,
@@ -23,12 +25,25 @@ function memoryBucket() {
     puts,
     async get(key) {
       if (!objects.has(key)) return null;
-      const text = objects.get(key);
-      return { text: async () => text };
+      const value = objects.get(key);
+      const bytes = value instanceof Uint8Array ? value : new TextEncoder().encode(String(value));
+      return {
+        text: async () => (typeof value === "string" ? value : new TextDecoder().decode(bytes)),
+        arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+        httpMetadata: { contentType: "application/octet-stream" },
+      };
     },
     async put(key, value, options) {
       puts.push({ key, options });
-      objects.set(key, String(value));
+      objects.set(key, value instanceof Uint8Array ? value : String(value));
+    },
+    async delete(key) {
+      objects.delete(key);
+    },
+    async list({ prefix } = {}) {
+      return {
+        objects: [...objects.keys()].filter((key) => !prefix || key.startsWith(prefix)).map((key) => ({ key })),
+      };
     },
   };
 }
@@ -101,6 +116,25 @@ describe("r2 store", { concurrency: false }, () => {
     assert.equal(await runWithEnv({ STORAGE: bucket }, () => readHistory("ssg")), null);
     bucket.objects.set("sgc/sales-history-ssg.json", "{");
     await assert.rejects(runWithEnv({ STORAGE: bucket }, () => readHistory("ssg")));
+  });
+
+  test("R2 stores dispute attachments under a private prefix", async () => {
+    const bucket = memoryBucket();
+    const bytes = new TextEncoder().encode("%PDF-1.4 test");
+    await runWithEnv({ STORAGE: bucket }, async () => {
+      await writeAttachment("att-1", bytes, {
+        filename: "manager.pdf",
+        contentType: "application/pdf",
+        rep: "Jenny",
+        demo: true,
+      });
+      const stored = await readAttachment("att-1");
+      assert.equal(stored.meta.filename, "manager.pdf");
+      assert.equal(new TextDecoder().decode(stored.bytes), "%PDF-1.4 test");
+    });
+    assert.equal(bucket.objects.has("sgc/dispute-attachments/att-1"), true);
+    assert.equal(bucket.objects.has("sgc/dispute-attachments/att-1.json"), true);
+    assert.equal(bucket.puts.find((put) => put.key === "sgc/dispute-attachments/att-1").options.httpMetadata.cacheControl, "private, no-store");
   });
 
   test("an R2 write failure is not swallowed", async () => {

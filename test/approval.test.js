@@ -15,7 +15,16 @@ import { mathFromCalculator, sheetMath } from "../src/commission-math.js";
 import { demoCalculatorJob } from "../src/demo-lines.js";
 
 test("the accounting notifier does not send email", async () => {
-  assert.deepEqual(await notifyApprovalDecision({ rep: "Jenny", decision: "agree", quote: "J-1" }), { sent: false });
+  const result = await notifyApprovalDecision({
+    rep: "Jenny",
+    decision: "dispute",
+    company: "SWT",
+    quote: "J-1",
+    attachments: [{ id: "att-1", filename: "manager.pdf", contentType: "application/pdf", size: 12 }],
+  });
+  assert.equal(result.sent, false);
+  assert.equal(result.email.attachments[0].url.includes("/api/data/dispute-attachment?id=att-1"), true);
+  assert.match(result.email.text, /manager\.pdf/);
 });
 
 test("a response replaces the previous one for that quote and demo reset clears only demo rows", () => {
@@ -216,6 +225,8 @@ test("the approve card shows the quote, the math, and the saved response", () =>
   assert.match(html, /Reset demo/);
   assert.match(html, /data-approval-decision="agree"/);
   assert.match(html, /data-approval-decision="dispute"/);
+  assert.match(html, /data-approval-files/);
+  assert.match(html, /Attach files/);
   assert.match(html, /optional/);
   assert.equal(html.includes("pay period"), false);
   assert.equal(html.includes("Paid"), false);

@@ -243,6 +243,10 @@ function approvalItemCard(item) {
     <label class="approval-note-label" hidden>Note <span>(optional)</span>
       <textarea data-approval-note maxlength="1000" rows="2" placeholder="Add a note if you want"></textarea>
     </label>
+    <label class="approval-attach-label">Attach files <span>(optional, for a dispute)</span>
+      <input type="file" data-approval-files multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.csv,.doc,.docx,.xls,.xlsx,image/jpeg,image/png,image/gif,image/webp,application/pdf" />
+    </label>
+    <p class="caption approval-file-list" data-approval-file-list></p>
     <div class="approval-actions">
       <button type="button" data-approval-decision="agree">Agree</button>
       <button type="button" data-approval-decision="dispute">Dispute</button>

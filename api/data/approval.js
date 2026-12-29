@@ -11,8 +11,9 @@ import {
 import { readAccountingEdits } from "../lib/store.js";
 import { queryOf, readJson, vercel } from "../lib/http.js";
 import { rejectViewer, resolveViewer } from "../lib/session.js";
-import { readApprovals, readCommission, storageMode, writeApprovals } from "../lib/store.js";
+import { deleteDemoAttachments, readApprovals, readAttachment, readCommission, storageMode, writeApprovals } from "../lib/store.js";
 import { approvalProcessAllowed } from "../../src/approval-process.js";
+import { attachmentMatchesDispute, MAX_ATTACHMENTS_PER_DISPUTE, publicAttachment } from "../../src/dispute-attachments.js";
 
 function viewOf(query, body) {
   if (query.view) return String(query.view);
@@ -51,6 +52,7 @@ export async function handle(req) {
     }
     try {
       await writeApprovals(clearDemoResponses(existing, now));
+      await deleteDemoAttachments();
     } catch (error) {
       if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
       return { status: 502, body: { error: "The demo responses could not be reset." } };
@@ -89,7 +91,30 @@ export async function handle(req) {
   if (!approvalWaitingOnRep(withResponse, approvals, edit)) {
     return { status: 404, body: { error: "That commission is not waiting for your approval." } };
   }
-  const prepared = prepareApprovalRecord(item, { decision: body.decision, note: body.note, at: now, rep: viewer.name });
+  let attachments = [];
+  if (body.decision === "dispute") {
+    const requested = Array.isArray(body.attachments) ? body.attachments : [];
+    if (requested.length > MAX_ATTACHMENTS_PER_DISPUTE) {
+      return { status: 400, body: { error: "Attach up to 5 files." } };
+    }
+    for (const raw of requested) {
+      const id = String(raw?.id || raw || "").trim();
+      if (!id) return { status: 400, body: { error: "That attachment was not found." } };
+      let stored;
+      try {
+        stored = await readAttachment(id);
+      } catch (error) {
+        if (error.code === "UNCONFIGURED") return { status: 503, body: { error: "Storage is not configured." } };
+        return { status: 502, body: { error: "The response could not be saved." } };
+      }
+      if (!stored?.meta) return { status: 400, body: { error: "That attachment was not found." } };
+      if (!attachmentMatchesDispute(stored.meta, { rep: viewer.name, company: item.company, quote: item.jobNo || item.zoho || item.quote, jobNo: item.jobNo })) {
+        return { status: 403, body: { error: "That attachment does not belong to this dispute." } };
+      }
+      attachments.push(publicAttachment(stored.meta));
+    }
+  }
+  const prepared = prepareApprovalRecord(item, { decision: body.decision, note: body.note, at: now, rep: viewer.name, attachments });
   if (prepared.error) return { status: 400, body: { error: prepared.error } };
 
   let existing = null;

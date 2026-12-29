@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   approvalDecisionFrom,
+  approvalFileError,
   approvalNote,
   beginApprovalSend,
+  describeApprovalFiles,
   failApprovalSend,
 } from "../src/approval-client.js";
 import { approvalPageAfterRemoval } from "../src/commission-page.js";
@@ -62,6 +64,9 @@ test("a failed save keeps the note and offers retry", () => {
   assert.equal(approvalNote(card), "Rate looks low");
   assert.equal(approvalDecisionFrom({ dataset: {} }, card), "dispute");
   assert.equal(beginApprovalSend(card), true);
+  assert.equal(describeApprovalFiles([{ name: "manager.pdf" }]), "manager.pdf");
+  assert.equal(approvalFileError([{ name: "a.pdf", size: 12 }]), "");
+  assert.equal(approvalFileError(Array.from({ length: 6 }, (_, index) => ({ name: `${index}.pdf`, size: 12 }))), "Attach up to 5 files.");
 });
 
 test("answering the last card on a page moves back instead of showing an empty page", () => {

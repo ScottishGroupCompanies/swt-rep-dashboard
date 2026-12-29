@@ -43,3 +43,31 @@ export function failApprovalSend(card, decision, message) {
 export function approvalNote(card) {
   return card?.querySelector?.("[data-approval-note]")?.value || "";
 }
+
+export const MAX_DISPUTE_FILES = 5;
+export const MAX_DISPUTE_FILE_BYTES = 10 * 1024 * 1024;
+
+export function approvalFiles(card) {
+  return [...(card?.querySelector?.("[data-approval-files]")?.files || [])];
+}
+
+export function describeApprovalFiles(files) {
+  const list = [...(files || [])];
+  if (!list.length) return "";
+  return list.map((file) => file.name).join(", ");
+}
+
+export function approvalFileError(files) {
+  const list = [...(files || [])];
+  if (list.length > MAX_DISPUTE_FILES) return "Attach up to 5 files.";
+  if (list.some((file) => Number(file.size) > MAX_DISPUTE_FILE_BYTES)) return "Each file must be 10 MB or smaller.";
+  return "";
+}
+
+export async function fileToBase64(file) {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (const value of bytes) binary += String.fromCharCode(value);
+  return btoa(binary);
+}

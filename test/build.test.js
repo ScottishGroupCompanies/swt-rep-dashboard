@@ -27,6 +27,8 @@ test("build publishes the sign-in shell without sales data", async () => {
   assert.match(commissions, /Pending admin approval/);
   assert.match(commissions, /You're all caught up/);
   assert.match(commissions, /Add note/);
+  assert.match(commissions, /Attach files/);
+  assert.match(client, /\/api\/data\/dispute-attachment/);
   assert.match(approvalClient, /Sending\.\.\./);
   assert.match(client, /sent to accounting/);
   assert.match(commissions, /data-approval-decision="agree"/);

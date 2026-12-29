@@ -10,7 +10,7 @@ Sign-in is Clerk email only. The browser loads Clerk when `GET /api/auth/clerk-c
 
 `DASHBOARD_CLERK_USERS` is a JSON object keyed by email. Lookup is case-insensitive. Each value is `{ "name", "role", "rep" }`. `role` is `admin`, `accounting`, or `rep`. A rep entry's `rep` is the Designer value from the sheet, matched across SWT, SSG, and SHI. An email that is not in the map can sign in to Clerk and then sees that the email is not set up. No dashboard data is returned.
 
-Admins see an Accounting section. An `accounting` role sees only that section. Reps never see it. `DASHBOARD_ACCOUNTING_EMAILS` is an optional comma-separated list of extra accounting emails. It does not upgrade a rep. Do not commit the addresses. Payroll uses the sheet Pay Period column, otherwise 1st Pd Date or Comm Paid, then 2nd Pd Date. A row with none of those is marked period not set on sheet. There is no separate sale-notes box.
+Admins see an Accounting section. An `accounting` role sees only that section. Reps never see it. When a rep disputes a commission they can attach up to 5 photos, PDFs, or common documents, 10 MB each. Those files stay private in R2 and download only through `/api/data/dispute-attachment` after Clerk checks that the viewer is the owning rep, an admin, or accounting. Accounting sees the files on the disputed job. Dispute emails are still a later stage; the prepared email payload includes the authenticated download links. `DASHBOARD_ACCOUNTING_EMAILS` is an optional comma-separated list of extra accounting emails. It does not upgrade a rep. Do not commit the addresses. Payroll uses the sheet Pay Period column, otherwise 1st Pd Date or Comm Paid, then 2nd Pd Date. A row with none of those is marked period not set on sheet. There is no separate sale-notes box.
 
 An admin entry may include `demoRep`. That person gets an **Admin view** button and a second button for their own sales. The second button says **Demo view** only when `demoRep` is Jenny. For every other name it says **My sales**. Jenny's demo uses her demo commission sheet for sales and commissions. Everyone else's personal view uses that person's sales from the sales upload, and commissions only from the sheet stored under that same name. A person with no commission sheet sees an empty commission list, and their sales still show. Jenny's demo rows stay off company totals, the SGC view, leaderboards, comparisons, and the admin commission list. The choice is remembered in the browser. Anyone else sending `view=demo` is unchanged. Admins can still open one rep with `?rep=`.
 
@@ -154,6 +154,9 @@ Sales, commissions, and history each live in one object in the R2 bucket `swt-re
 | `sgc/commission.json` | Commission rows |
 | `sgc/accounting-edits.json` | Accounting edits. Not written back to Zoho or the commission upload |
 | `sgc/quote-matches.json` | Confident sheet-row to Zoho quote matches. Runtime cache only |
+| `sgc/approval-responses.json` | Rep agree / dispute responses, including dispute attachment metadata |
+| `sgc/dispute-attachments/<id>` | Private dispute attachment bytes. Not public |
+| `sgc/dispute-attachments/<id>.json` | Private dispute attachment metadata |
 | `sgc/sales-history-swt.json` | SWT years through 2024 |
 | `sgc/sales-history-ssg.json` | SSG years through 2024 |
 | `sgc/sales-history-shi.json` | SHI years through 2024 |

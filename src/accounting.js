@@ -900,7 +900,7 @@ export function workflowFor(row, { response = null, flags = [], edit = null, sen
     sentToRepAt: sentAt,
     sentBy: send?.sentBy || "",
     stage,
-    rep: currentResponse ? { decision: currentResponse.decision, at: currentResponse.at || "", note: currentResponse.note || "" } : null,
+    rep: currentResponse ? { decision: currentResponse.decision, at: currentResponse.at || "", note: currentResponse.note || "", attachments: Array.isArray(currentResponse.attachments) ? currentResponse.attachments : [] } : null,
     adminApproved: zohoConfirmed,
     adminMarkedAt: adminMark?.markedAt || "",
     adminMarkedBy: adminMark?.markedBy || "",
